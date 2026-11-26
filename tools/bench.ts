@@ -21,7 +21,13 @@ import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { programPath } from "../src/components.ts";
 import { distance } from "../src/diff.ts";
-import { cleanProfile, type EngineProfile, profileArgs, programFlags } from "../src/engine-profile.ts";
+import {
+  cleanProfile,
+  type EngineProfile,
+  mtpArgs,
+  profileArgs,
+  programFlags,
+} from "../src/engine-profile.ts";
 import { pageMessages } from "../src/model.ts";
 import { cleanLatex, PROMPT } from "../src/pipeline.ts";
 import { scorePage } from "../src/score.ts";
@@ -151,6 +157,7 @@ async function start(m: (typeof models)[number], logs: string) {
   const port = await freePort();
   const { args: extra, skipped } = profileArgs(m.engine, await programFlags(server!));
   if (skipped.length) console.log(`  not known to this engine, left out: ${skipped.join(", ")}`);
+  extra.push(...(await mtpArgs(server!, m.model, extra))); // guessing ahead, as Inktyset does
   const ctx = m.engine?.ctx ?? Number(values.ctx);
   const args = ["-m", m.model, "--mmproj", m.mmproj, "-c", String(ctx), "-np", "1", "--host", "127.0.0.1"];
   args.push("--port", String(port), "--jinja", "--no-webui", ...extra);

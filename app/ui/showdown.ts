@@ -48,6 +48,8 @@ interface Contender {
   app: boolean;
   /** Its own instructions (null: Settings'). */
   prompt: string | null;
+  /** Its model guesses ahead (MTP). */
+  mtp: boolean;
   /** Why it can't read now (its model's files are gone), or "". */
   gone: string;
   /** How many checked pages it's shown first. */
@@ -332,6 +334,7 @@ function draw() {
                 .join(" · ")}</span>`
             : ""
         }
+        ${c.mtp ? `<span class="tag mtp" title="${esc(t("sdMtpTitle"))}">${t("sdMtp")}</span>` : ""}
         ${c.app ? `<span class="tag app">${t("sdYourModel")}</span>` : ""}
         ${c.gone ? `<span class="tag gone" title="${esc(c.gone)}">${t("sdGone")}</span>` : ""}
       </div>
@@ -731,6 +734,7 @@ function openAdd(c?: Contender) {
     $<HTMLInputElement>("#sdNoOpOffload").checked = e.opOffload === false;
     $<HTMLInputElement>("#sdKvCpu").checked = !!e.kvOnCpu;
     $<HTMLInputElement>("#sdVisionCpu").checked = !!e.visionOnCpu;
+    $<HTMLInputElement>("#sdNoMtp").checked = e.mtp === false;
     $<HTMLInputElement>("#sdExtra").value = e.extra ?? "";
     $<HTMLInputElement>(
       `#sdAddForm input[name="sdPrompt"][value="${c.prompt ? "own" : "settings"}"]`,
@@ -758,6 +762,7 @@ function formProfile(): EngineProfile {
     opOffload: $<HTMLInputElement>("#sdNoOpOffload").checked ? false : undefined,
     kvOnCpu: $<HTMLInputElement>("#sdKvCpu").checked || undefined,
     visionOnCpu: $<HTMLInputElement>("#sdVisionCpu").checked || undefined,
+    mtp: $<HTMLInputElement>("#sdNoMtp").checked ? false : undefined,
     extra: v("#sdExtra") || undefined,
   };
 }
@@ -772,6 +777,7 @@ function engineSummary(e: EngineProfile): string[] {
     e.kvOnCpu && "-nkvo",
     e.opOffload === false && "--no-op-offload",
     e.visionOnCpu && "--no-mmproj-offload",
+    e.mtp === false && "--spec-type none",
     e.loadMode && `--load-mode ${e.loadMode}`,
     e.extra,
   ].filter((x): x is string => !!x);
@@ -799,7 +805,7 @@ function formColumn() {
   };
 }
 
-type Fit = FitPreview & { ctx: number; skipped: string[]; busy: boolean };
+type Fit = FitPreview & { ctx: number; skipped: string[]; mtp: boolean; busy: boolean };
 let fitTimer: ReturnType<typeof setTimeout> | null = null;
 /** The column last asked about (its JSON): asked again only when it changes. */
 let fitShown = "";
@@ -873,6 +879,7 @@ function drawFit(r: Fit) {
         ? t("sdFitLayers", { n: r.layers.total, k: r.layers.partial })
         : t("sdFitLayersOnly", { n: r.layers.total }),
   )}</p>`;
+  if (r.mtp) h += `<p class="note">${esc(t("sdFitMtp"))}</p>`;
   if (r.busy) h += `<p class="note">${esc(t("sdFitBusy"))}</p>`;
   if (r.skipped.length)
     h += `<p class="bad-text">${esc(t("sdFitSkipped", { list: r.skipped.join(", ") }))}</p>`;

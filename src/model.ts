@@ -15,6 +15,7 @@ import { readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { basename, join } from "node:path";
 import { dirOf, MODEL_FILES, programPath } from "./components.ts";
+import { mtpArgs, noMtp } from "./engine-profile.ts";
 import { checkLocalUrl } from "./local.ts";
 
 export type ModelStatus = "missing" | "stopped" | "starting" | "ready" | "error";
@@ -171,7 +172,7 @@ export class Model {
     return this.#url;
   }
 
-  async #start() {
+  async #start(): Promise<void> {
     if (this.kind === "server") return await this.#connect();
     const bin = await this.serverPath();
     if (!bin || !(await this.modelReady())) {
@@ -185,9 +186,12 @@ export class Model {
     const log = createWriteStream(join(this.#base, `${this.#name}.log`), { flags: "a" });
     log.write(`\n--- ${new Date().toISOString()} ${bin}\n`);
     const own = this.kind === "files";
+    const model = own ? this.config.modelFile! : join(dir, MODEL_FILES[0].file);
+    // guessing ahead with the model's own layer for it, when it has one (src/engine-profile.ts)
+    const mtp = await mtpArgs(bin, model, this.config.args ?? []);
     const args = [
       "-m",
-      own ? this.config.modelFile! : join(dir, MODEL_FILES[0].file),
+      model,
       "--mmproj",
       own ? this.config.mmprojFile! : join(dir, MODEL_FILES[1].file),
       // (no -ngl: llama.cpp fits the model to the graphics chip's memory itself, `--fit`: all of it there when
@@ -207,6 +211,7 @@ export class Model {
       "--api-key",
       this.#key,
       ...(this.config.args ?? []),
+      ...mtp,
     ];
     this.#set("starting");
     const proc = spawn(bin, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
@@ -216,11 +221,15 @@ export class Model {
     this.#url = `http://127.0.0.1:${port}/v1`;
     await writeFile(this.#pidFile(), `${proc.pid ?? ""}\n${bin}\n`);
     let exited = false;
+    let ready = false;
+    let failed = false; // exited by itself, not stopped
     proc.on("exit", (code) => {
       exited = true;
       if (this.#proc === proc) {
+        failed = true;
         this.#proc = null;
-        this.#set("error", msg("modelStoppedCode", { code }));
+        // (an engine that won't start guessing ahead starts again without, below)
+        if (ready || !mtp.length) this.#set("error", msg("modelStoppedCode", { code }));
       }
     });
     // loading takes a while (seconds on a graphics chip, longer from a slow disk)
@@ -228,6 +237,7 @@ export class Model {
       try {
         const r = await fetch(`http://127.0.0.1:${port}/health`);
         if (r.ok) {
+          ready = true;
           this.#set("ready");
           return;
         }
@@ -237,6 +247,18 @@ export class Model {
       await new Promise((r) => setTimeout(r, 1000));
     }
     if (!exited) proc.kill();
+    else if (failed && mtp.length) {
+      // it has the layer, but this engine won't guess with it: without, from now on (a failure that isn't the
+      // guessing's fails again without it, and is said then)
+      log.write("--- again, without guessing ahead (MTP)\n");
+      noMtp.add(model);
+      try {
+        return await this.#start();
+      } catch (e) {
+        noMtp.delete(model);
+        throw e;
+      }
+    }
     throw new Error(this.detail || msg("modelTimeout"));
   }
 

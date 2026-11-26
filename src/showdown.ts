@@ -23,6 +23,7 @@ import {
   cleanProfile,
   type EngineProfile,
   fitPreview,
+  mtpArgs,
   profileArgs,
   profileKey,
   programFlags,
@@ -454,6 +455,7 @@ export class Showdown {
         prompt: c.prompt ?? null,
         examples: c.examples ?? 0,
         engine: c.engine ?? null,
+        mtp: await this.#guessesAhead(c),
         gone: this.gone(c),
         // to edit the column as it is
         modelFile: c.modelFile ?? "",
@@ -582,8 +584,24 @@ export class Showdown {
         : MODEL_FILES.slice(0, 2).map((f) => join(dir, f.file));
     const ctx = config.ctx ?? 12288;
     const fit = await fitPreview({ server, model, mmproj, ctx, profile: shaped.engine });
-    const { skipped } = profileArgs(shaped.engine, await programFlags(server));
-    return { ...fit, ctx, skipped, busy: this.engine.running || this.#core.model.running };
+    const { args, skipped } = profileArgs(shaped.engine, await programFlags(server));
+    // guessing ahead takes some card memory, which the preview's program doesn't count
+    const mtp = (await mtpArgs(server, model, args)).length > 0;
+    return { ...fit, ctx, skipped, mtp, busy: this.engine.running || this.#core.model.running };
+  }
+
+  /**
+   * Will this column's model guess ahead (MTP: its file has the layer for it, the engine can, the column doesn't say
+   * no, and it hasn't refused to start with it)? (src/engine-profile.ts mtpArgs)
+   */
+  async #guessesAhead(c: Contender): Promise<boolean> {
+    if (c.kind === "server" || this.gone(c)) return false;
+    const config = this.#config(c);
+    const bin = await this.engine.serverPath(config);
+    if (!bin) return false;
+    const model = c.kind === "files" ? c.modelFile! : join(this.#core.model.modelDir(), MODEL_FILES[0].file);
+    const { args } = await this.#engineArgs(c, config);
+    return (await mtpArgs(bin, model, args)).length > 0;
   }
 
   /** The column's engine options, as the engine in use names them, and those it doesn't know (left out). */

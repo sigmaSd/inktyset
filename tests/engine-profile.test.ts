@@ -46,6 +46,8 @@ test("engine profile: only what is set is kept, checked; the same profile, the s
     ubatch: 256,
     flashAttn: "on",
   });
+  expect(cleanProfile({ mtp: true })).toBeUndefined(); // (on is the default: only off is kept)
+  expect(cleanProfile({ mtp: false })).toEqual({ mtp: false });
   expect(profileKey(undefined)).toBe("");
   expect(profileKey({ flashAttn: "on", ubatch: 256 })).toBe(profileKey({ ubatch: 256, flashAttn: "on" }));
   expect(profileKey({ ubatch: 256 })).not.toBe(profileKey({ ubatch: 128 }));
@@ -92,6 +94,10 @@ test("engine profile: its options as the engine names them; what it doesn't know
   expect(profileArgs({ loadMode: "none" }, old)).toEqual({ args: ["--no-mmap"], skipped: [] });
   expect(profileArgs({ loadMode: "mlock" }, old)).toEqual({ args: [], skipped: ["--load-mode mlock"] });
   expect(profileArgs(undefined, flags)).toEqual({ args: [], skipped: [] });
+  // "don't guess ahead": said to an engine that could, and nothing to one that can't anyway
+  const spec = new Map([["--spec-type", "value" as const]]);
+  expect(profileArgs({ mtp: false }, spec)).toEqual({ args: ["--spec-type", "none"], skipped: [] });
+  expect(profileArgs({ mtp: false }, old)).toEqual({ args: [], skipped: [] });
 });
 
 test("engine profile: options typed on one line, a quoted part whole", () => {

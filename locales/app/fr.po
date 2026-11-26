@@ -2359,6 +2359,22 @@ msgctxt "sdVisionCpu"
 msgid "Vision part on the processor"
 msgstr "Partie vision sur le processeur"
 
+msgctxt "sdMtp"
+msgid "MTP"
+msgstr "MTP"
+
+msgctxt "sdMtpTitle"
+msgid "Guesses ahead: its model has the layer for it (MTP), so it guesses a few tokens ahead and checks them at once, writing about twice as fast. Turn it off in Edit, Engine options."
+msgstr "Devine à l'avance : son modèle a la couche pour cela (MTP), il devine donc quelques jetons à l'avance et les vérifie d'un coup, en écrivant environ deux fois plus vite. Désactivez-le dans Modifier, Options du moteur."
+
+msgctxt "sdNoMtp"
+msgid "Don't guess ahead"
+msgstr "Ne pas deviner à l'avance"
+
+msgctxt "sdNoMtpHelp"
+msgid "A model that has the layer for it (MTP) guesses a few tokens ahead and checks them at once: it writes about twice as fast, for some card memory. Inktyset turns it on by itself."
+msgstr "Un modèle qui a la couche pour cela (MTP) devine quelques jetons à l'avance et les vérifie d'un coup : il écrit environ deux fois plus vite, pour un peu de mémoire de la carte. Inktyset l'active de lui-même."
+
 msgctxt "sdExtra"
 msgid "More options"
 msgstr "Autres options"
@@ -2390,6 +2406,10 @@ msgstr "vision {size}"
 msgctxt "sdFitFree"
 msgid "{free} free now"
 msgstr "{free} libres maintenant"
+
+msgctxt "sdFitMtp"
+msgid "This model guesses ahead (MTP): that takes some more card memory, not counted here."
+msgstr "Ce modèle devine à l'avance (MTP) : cela prend un peu plus de mémoire de la carte, non comptée ici."
 
 msgctxt "sdFitBusy"
 msgid "An engine is running: the card's free memory doesn't count what it would free."

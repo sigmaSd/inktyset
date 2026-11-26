@@ -45,3 +45,35 @@ test("stopping an engine that isn't running settles at once", async () => {
   await m.stop();
   expect(m.status).toBe("stopped");
 });
+
+test.skipIf(process.platform === "win32")(
+  "a model with the layer to guess ahead guesses ahead; an engine that won't starts again without it",
+  async () => {
+    const start = async (name: string, mtp: "knows" | "refuses", args?: string[]) => {
+      const dir = scratch(`engine-mtp-${name}`);
+      const fake = fakeEngine(dir, undefined, mtp);
+      const m = new Model(dir, () => {});
+      m.config = {
+        kind: "files",
+        serverPath: fake.bin,
+        modelFile: fake.modelFile,
+        mmprojFile: fake.mmprojFile,
+        args,
+      };
+      await m.ensure();
+      const used = fake.args();
+      await m.stop();
+      return { status: m.status, used, events: fake.events().map((e) => e.split(" ")[0]) };
+    };
+    const knows = await start("knows", "knows");
+    expect(knows.used.slice(-2)).toEqual(["--spec-type", "draft-mtp"]);
+    // a column's "don't guess ahead": the options say, nothing added
+    const off = await start("off", "knows", ["--spec-type", "none"]);
+    expect(off.used.filter((a) => a === "--spec-type")).toHaveLength(1);
+    expect(off.used).not.toContain("draft-mtp");
+    const refuses = await start("refuses", "refuses");
+    expect(refuses.events).toEqual(["refused", "start", "exit"]);
+    expect(refuses.used).not.toContain("--spec-type");
+  },
+  30_000,
+);

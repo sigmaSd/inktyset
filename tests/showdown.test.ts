@@ -412,3 +412,27 @@ test.skipIf(process.platform === "win32")(
   },
   20_000,
 );
+
+test.skipIf(process.platform === "win32")(
+  "showdown: a column whose model guesses ahead (MTP) says so, unless it's told not to or its engine can't",
+  async () => {
+    const { core, lib } = await setup("showdown-mtp");
+    const sd = core.showdown;
+    const knows = fakeEngine(scratch("showdown-mtp-engine"), undefined, "knows");
+    const plain = fakeEngine(scratch("showdown-mtp-plain")); // an engine that can't, a model without the layer
+    await core.setSettings({ serverPath: knows.bin });
+    const files = {
+      kind: "files" as const,
+      modelFile: knows.modelFile,
+      mmprojFile: knows.mmprojFile,
+      think: false,
+    };
+    const mtp = await sd.add(files);
+    const off = await sd.add({ ...files, engine: { mtp: false } });
+    const without = await sd.add({ ...files, modelFile: plain.modelFile });
+    const said = async () => Object.fromEntries((await sd.state(lib)).contenders.map((c) => [c.id, c.mtp]));
+    expect(await said()).toMatchObject({ [mtp]: true, [off]: false, [without]: false });
+    await core.setSettings({ serverPath: plain.bin });
+    expect((await said())[mtp]).toBe(false);
+  },
+);

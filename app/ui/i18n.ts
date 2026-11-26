@@ -565,6 +565,12 @@ export const UI_SOURCE = {
   sdNoOpOffloadHelp: "Instead of copying them to the card to read long prompts, which takes card memory.",
   sdKvCpu: "Context memory in the computer's memory",
   sdVisionCpu: "Vision part on the processor",
+  sdMtp: "MTP",
+  sdMtpTitle:
+    "Guesses ahead: its model has the layer for it (MTP), so it guesses a few tokens ahead and checks them at once, writing about twice as fast. Turn it off in Edit, Engine options.",
+  sdNoMtp: "Don't guess ahead",
+  sdNoMtpHelp:
+    "A model that has the layer for it (MTP) guesses a few tokens ahead and checks them at once: it writes about twice as fast, for some card memory. Inktyset turns it on by itself.",
   sdExtra: "More options",
   sdFitWorking: "Working out where it goes…",
   sdFitCard: "{name}: {used} of {total}",
@@ -573,6 +579,7 @@ export const UI_SOURCE = {
   sdFitScratch: "scratch {size}",
   sdFitVision: "vision {size}",
   sdFitFree: "{free} free now",
+  sdFitMtp: "This model guesses ahead (MTP): that takes some more card memory, not counted here.",
   sdFitBusy: "An engine is running: the card's free memory doesn't count what it would free.",
   sdFitRam: "Computer's memory: model {model}, context {context}",
   sdFitAll: "All of it on the card.",

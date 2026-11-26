@@ -16,6 +16,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { mtpLayers } from "./gguf.ts";
 
 export interface EngineProfile {
   /** How many tokens the engine holds (-c). None: the reading's own (instructions, picture, examples, answer). */
@@ -37,6 +38,11 @@ export interface EngineProfile {
   visionOnCpu?: boolean;
   /** How the model file is read: "none" reads it into memory (the old --no-mmap), "mmap" maps it, "mlock" pins it. */
   loadMode?: "auto" | "none" | "mmap" | "mlock";
+  /**
+   * false: never guess ahead. By default a model whose file has the layer for it (MTP) guesses a few words ahead and
+   * checks them at once, writing about twice as fast, for some card memory (src/gguf.ts, mtpArgs below).
+   */
+  mtp?: boolean;
   /** More options, as typed for llama-server. */
   extra?: string;
 }
@@ -66,6 +72,7 @@ export function cleanProfile(p: unknown): EngineProfile | undefined {
     opOffload: o.opOffload === false ? false : undefined,
     visionOnCpu: o.visionOnCpu === true || undefined,
     loadMode: oneOf(o.loadMode, LOAD_MODES),
+    mtp: o.mtp === false ? false : undefined,
     extra: String(o.extra ?? "").trim() || undefined,
   };
   const set = Object.entries(clean).filter(([, v]) => v !== undefined);
@@ -107,23 +114,45 @@ export function parseHelp(help: string): Flags {
   return flags;
 }
 
-const helps = new Map<string, Promise<Flags>>();
+const helps = new Map<string, Promise<string>>();
 
-/** The options a llama.cpp program knows (its --help), once per program file. */
-export async function programFlags(bin: string): Promise<Flags> {
+/** A llama.cpp program's --help, once per program file. */
+export async function programHelp(bin: string): Promise<string> {
   const { mtimeMs } = await stat(bin);
   const key = `${bin}\n${mtimeMs}`;
-  let flags = helps.get(key);
-  if (!flags) {
-    flags = new Promise<string>((resolve, reject) =>
+  let help = helps.get(key);
+  if (!help) {
+    help = new Promise<string>((resolve, reject) =>
       execFile(bin, ["--help"], { timeout: 15_000, maxBuffer: 8 << 20 }, (err, stdout, stderr) =>
         err && !stdout ? reject(err) : resolve(stdout + stderr),
       ),
-    ).then(parseHelp);
-    flags.catch(() => helps.delete(key));
-    helps.set(key, flags);
+    );
+    help.catch(() => helps.delete(key));
+    helps.set(key, help);
   }
-  return await flags;
+  return await help;
+}
+
+/** The options a llama.cpp program knows (its --help). */
+export async function programFlags(bin: string): Promise<Flags> {
+  return parseHelp(await programHelp(bin));
+}
+
+/** Models that would not start guessing ahead (this run of Inktyset): they start without it. */
+export const noMtp = new Set<string>();
+
+/**
+ * The options that make `model` guess a few words ahead with its own layer for it (MTP: llama.cpp's
+ * `--spec-type draft-mtp`), when its file has one and the engine `bin` can: the words are guessed cheaply and checked
+ * at once, so it writes about twice as fast (a Qwen3.8 27B: 16 to 36 tokens a second). The reading is nearly the same:
+ * checked several at once, the sums are added in another order, and now and then a word comes out otherwise. None when
+ * the options already say (`--spec-type`, an engine profile's mtp: false).
+ */
+export async function mtpArgs(bin: string, model: string, args: readonly string[]): Promise<string[]> {
+  if (args.includes("--spec-type") || noMtp.has(model)) return [];
+  if (!(await mtpLayers(model))) return [];
+  const help = await programHelp(bin).catch(() => "");
+  return parseHelp(help).has("--spec-type") && help.includes("draft-mtp") ? ["--spec-type", "draft-mtp"] : [];
 }
 
 /** Options typed on one line: by spaces, a quoted part kept whole. */
@@ -157,6 +186,7 @@ export function profileArgs(p: EngineProfile | undefined, flags: Flags) {
   }
   if (p.opOffload === false) add("--no-op-offload", ["--no-op-offload"]);
   if (p.visionOnCpu) add("--no-mmproj-offload", ["--no-mmproj-offload"]);
+  if (p.mtp === false && flags.has("--spec-type")) args.push("--spec-type", "none"); // (an engine without: none anyway)
   if (p.loadMode && p.loadMode !== "auto") {
     const lm = pick(["-lm", "--load-mode"]);
     if (lm) args.push(lm, p.loadMode);

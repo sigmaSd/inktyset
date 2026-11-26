@@ -2475,6 +2475,22 @@ msgctxt "sdVisionCpu"
 msgid "Vision part on the processor"
 msgstr "جزء الرؤية على المعالج"
 
+msgctxt "sdMtp"
+msgid "MTP"
+msgstr "MTP"
+
+msgctxt "sdMtpTitle"
+msgid "Guesses ahead: its model has the layer for it (MTP), so it guesses a few tokens ahead and checks them at once, writing about twice as fast. Turn it off in Edit, Engine options."
+msgstr "يخمّن مسبقًا: نموذجه يملك الطبقة اللازمة لذلك (MTP)، فيخمّن بضعة رموز مسبقًا ويتحقق منها دفعة واحدة، ويكتب أسرع بنحو الضعف. أوقفه من «تعديل»، ثم «خيارات المحرّك»."
+
+msgctxt "sdNoMtp"
+msgid "Don't guess ahead"
+msgstr "لا تخمّن مسبقًا"
+
+msgctxt "sdNoMtpHelp"
+msgid "A model that has the layer for it (MTP) guesses a few tokens ahead and checks them at once: it writes about twice as fast, for some card memory. Inktyset turns it on by itself."
+msgstr "النموذج الذي يملك الطبقة اللازمة لذلك (MTP) يخمّن بضعة رموز مسبقًا ويتحقق منها دفعة واحدة: فيكتب أسرع بنحو الضعف، مقابل قليل من ذاكرة البطاقة. يفعّله Inktyset من تلقاء نفسه."
+
 msgctxt "sdExtra"
 msgid "More options"
 msgstr "خيارات أخرى"
@@ -2506,6 +2522,10 @@ msgstr "الرؤية {size}"
 msgctxt "sdFitFree"
 msgid "{free} free now"
 msgstr "المتاح الآن: {free}"
+
+msgctxt "sdFitMtp"
+msgid "This model guesses ahead (MTP): that takes some more card memory, not counted here."
+msgstr "هذا النموذج يخمّن مسبقًا (MTP): وهذا يأخذ من ذاكرة البطاقة قدرًا إضافيًا لا يُحتسب هنا."
 
 msgctxt "sdFitBusy"
 msgid "An engine is running: the card's free memory doesn't count what it would free."

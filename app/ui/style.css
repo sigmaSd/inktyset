@@ -2467,6 +2467,11 @@ html:has(#showdown[open]) {
   color: var(--accent);
   border-color: transparent;
 }
+.tag.mtp {
+  background: transparent;
+  color: var(--ok);
+  border-color: var(--ok);
+}
 .tag.gone {
   background: var(--bad-soft);
   color: var(--bad);

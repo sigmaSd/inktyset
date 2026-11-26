@@ -2359,6 +2359,22 @@ msgctxt "sdVisionCpu"
 msgid "Vision part on the processor"
 msgstr ""
 
+msgctxt "sdMtp"
+msgid "MTP"
+msgstr ""
+
+msgctxt "sdMtpTitle"
+msgid "Guesses ahead: its model has the layer for it (MTP), so it guesses a few tokens ahead and checks them at once, writing about twice as fast. Turn it off in Edit, Engine options."
+msgstr ""
+
+msgctxt "sdNoMtp"
+msgid "Don't guess ahead"
+msgstr ""
+
+msgctxt "sdNoMtpHelp"
+msgid "A model that has the layer for it (MTP) guesses a few tokens ahead and checks them at once: it writes about twice as fast, for some card memory. Inktyset turns it on by itself."
+msgstr ""
+
 msgctxt "sdExtra"
 msgid "More options"
 msgstr ""
@@ -2389,6 +2405,10 @@ msgstr ""
 
 msgctxt "sdFitFree"
 msgid "{free} free now"
+msgstr ""
+
+msgctxt "sdFitMtp"
+msgid "This model guesses ahead (MTP): that takes some more card memory, not counted here."
 msgstr ""
 
 msgctxt "sdFitBusy"
