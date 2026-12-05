@@ -108,6 +108,24 @@ by HumynLabs (CC BY 4.0). The readings are the [benchmark](bench/README.md)'s.</
   resume after an interruption and are checked before use. Already have the model files? Point Inktyset to
   them.
 
+### Faster on AMD cards: ROCm (Linux)
+
+On an AMD graphics card, llama.cpp's ROCm build can be faster than the Vulkan engine Inktyset downloads,
+above all with a model larger than the card's memory. On a 16 GB RX 7600 XT with Qwen4 35B, a page took
+about 12–13 s with ROCm, against about 23 s with the built-in Vulkan engine. Inktyset doesn't download it: it's about 1.4 GB, and it
+needs ROCm installed on your system. To use it:
+
+1. Install ROCm from your distribution. On Fedora: `sudo dnf install rocm-hip hipblas rocblas`. On other
+   systems, see [AMD's instructions](https://rocm.docs.amd.com), and check that
+   [your card is supported](https://rocm.docs.amd.com/projects/install-on-linux/en/latest/reference/system-requirements.html).
+2. Download `llama-<version>-bin-ubuntu-rocm-<rocm version>-x64.tar.gz` from
+   [llama.cpp's releases](https://github.com/ggml-org/llama.cpp/releases) and unpack it anywhere.
+3. In Settings, set **Your own llama-server** to the full path of `llama-server` in that folder.
+
+Inktyset then uses that engine and no longer updates it, so download a newer release now and then. To go
+back to the built-in engine, empty the field. The Flatpak can't use ROCm: its sandbox doesn't see the
+system's libraries.
+
 The installers are not signed: see the [download page](https://sigmasd.github.io/inktyset/) for how to open
 an unsigned app on Windows and macOS.
 
