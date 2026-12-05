@@ -314,6 +314,21 @@ test.skipIf(process.platform === "win32")(
   20_000, // engines started one after another, each a second or so
 );
 
+test("showdown: a column may look closer only while it thinks; looking closer makes it another column", async () => {
+  const { core } = await setup("showdown-zoom");
+  const sd = core.showdown;
+  const think = await sd.add({ kind: "builtin", think: true });
+  const zoom = await sd.add({ kind: "builtin", think: true, zoom: true });
+  expect(zoom).not.toBe(think);
+  expect(sd.contenders.find((c) => c.id === zoom)?.zoom).toBe(true);
+  expect(comboKey({ kind: "builtin", think: true, zoom: true })).not.toBe(
+    comboKey({ kind: "builtin", think: true }),
+  );
+  // without thinking, no zoom: the plain column it is
+  const plain = await sd.add({ kind: "builtin", think: false, zoom: true });
+  expect(sd.contenders.find((c) => c.id === plain)?.zoom).toBeUndefined();
+});
+
 test("showdown: a column saved with engine options (before llamatop set them) loads without them", async () => {
   const dir = scratch("showdown-old-engine");
   mkdirSync(join(dir, "user"));

@@ -324,6 +324,7 @@ export async function serve(core: Core, uiDir: string): Promise<Served> {
         name: str("name"),
         apiKey: str("apiKey"),
         think: body.think === true,
+        zoom: body.zoom === true,
         prompt: str("prompt"), // none: Settings' instructions
         examples: Number(body.examples) || 0,
       } as const;

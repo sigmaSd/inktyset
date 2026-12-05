@@ -22,7 +22,15 @@ import { distance } from "./diff.ts";
 import { fitPreview, fitTool, keepsLayout, mtpArgs } from "./llamacpp.ts";
 import { msg } from "./i18n.ts";
 import { keyOf, type Library } from "./library.ts";
-import { type Delta, type Example, Model, type ModelConfig, type ModelKind, pageMessages } from "./model.ts";
+import {
+  type Delta,
+  type Example,
+  Model,
+  type ModelConfig,
+  type ModelKind,
+  pageMessages,
+  type Zooming,
+} from "./model.ts";
 import { cleanLatex, langPrompt } from "./pipeline.ts";
 import { scorePage } from "./score.ts";
 
@@ -38,6 +46,8 @@ export interface Contender {
   apiKey?: string;
   /** Let the model think before it writes: much slower, sometimes better. */
   think: boolean;
+  /** While it thinks, it may look closer at parts of the page, as often as it likes (Model.chat's zoom). */
+  zoom?: boolean;
   /**
    * Its own instructions, all of them (Core.instructionsText: Inktyset's or the user's, and their notes); the
    * writing language's rule is added as always. None: the ones in Settings, as the app reads.
@@ -68,6 +78,8 @@ export interface Reading {
   combo?: string;
   /** The pages it was shown first, as examples. */
   examples?: string[];
+  /** The parts of the page it looked closer at ([x1, y1, x2, y2], 0–1000), in order. */
+  zooms?: number[][];
   pic: number;
   ok: boolean | null;
   err: string;
@@ -99,6 +111,8 @@ export interface Live {
   textTokens: number;
   /** Seconds since 1970 (as `started`); null while the prompt is read. */
   firstAt: number | null;
+  /** The parts it looked closer at so far. */
+  zooms: number[][];
 }
 
 interface Job {
@@ -134,6 +148,7 @@ const sameModel = (a: Omit<Contender, "id">, b: Omit<Contender, "id">) =>
 const sameCombo = (a: Omit<Contender, "id">, b: Omit<Contender, "id">) =>
   sameModel(a, b) &&
   a.think === b.think &&
+  !!a.zoom === !!b.zoom &&
   (a.prompt ?? null) === (b.prompt ?? null) &&
   (a.examples ?? 0) === (b.examples ?? 0);
 
@@ -146,7 +161,8 @@ export const comboKey = (c: Omit<Contender, "id">) =>
     JSON.stringify([c.kind, c.modelFile ?? "", c.mmprojFile ?? "", c.url ?? "", c.name ?? "", c.think]) +
       // none: the key from before examples existed, so the readings made then stay current (a column's engine
       // options, gone since, were "|<options>" after it: those readings are outdated)
-      (c.examples ? `|${c.examples}` : ""),
+      (c.examples ? `|${c.examples}` : "") +
+      (c.zoom ? "|zoom" : ""), // (none: the key from before zooms existed)
   );
 
 /** Room for thinking: the instructions, the picture, a long thinking and the page. */
@@ -243,6 +259,7 @@ export class Showdown {
         : {}),
       ...(c.kind === "llamatop" ? { name: c.name!.trim() } : {}),
       think: !!c.think,
+      ...(c.think && c.zoom ? { zoom: true } : {}), // a closer look is taken while it thinks
       ...(prompt ? { prompt } : {}),
       ...(examples ? { examples } : {}),
     };
@@ -451,6 +468,7 @@ export class Showdown {
         kind: c.kind,
         name: contenderName(c),
         think: c.think,
+        zoom: !!c.zoom,
         file: c.modelFile ?? c.url ?? "",
         // the app reads without thinking, with Settings' instructions
         app: !c.think && !c.prompt && sameModel(c, { ...app, think: false }),
@@ -676,6 +694,7 @@ export class Showdown {
         thinkTokens: 0,
         textTokens: 0,
         firstAt: null,
+        zooms: [],
       };
       this.#live = live;
       this.#core.changed();
@@ -699,9 +718,18 @@ export class Showdown {
       if (c.think) {
         // streamed (a long thinking outlasts a plain request's wait), at Qwen's settings for thinking; no limit on
         // what it writes but the context's (#pickThinkCtx): it stops when done, when the context is full, or at Stop
+        const zoom: Zooming | undefined = c.zoom
+          ? {
+              look: (box) => this.#core.zoomPart(lib, p.id, box),
+              onZoom: (box) => {
+                live.zooms.push(box);
+                this.#core.changed();
+              },
+            }
+          : undefined;
         const r = await this.engine.chat(
           pageMessages(jpeg, prompt, examples),
-          { think: true, onDelta },
+          { think: true, onDelta, zoom },
           abort.signal,
         );
         ({ text: raw, thinking, finish, tokens, tps, promptTokens, promptSecs, inTokens } = r);
@@ -749,6 +777,7 @@ export class Showdown {
         prompt: keyOf(prompt),
         combo: comboKey(c),
         ...(exampleIds.length ? { examples: exampleIds } : {}),
+        ...(c.zoom ? { zooms: live.zooms } : {}),
         pic: p.pic ?? 0,
         ok: shown.ok,
         err: shown.err,

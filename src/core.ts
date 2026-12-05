@@ -865,8 +865,7 @@ export class Core {
    * The picture Edit picture starts from (scans/<id>.base.jpg): made once, from the file the page came from
    * (sharper than what the model sees), or from the page's picture when that file is gone or unknown.
    */
-  async picture(id: string): Promise<{ base: string; edit: PictureEdit }> {
-    const lib = this.lib;
+  async picture(id: string, lib = this.lib): Promise<{ base: string; edit: PictureEdit }> {
     const p = lib.get(id);
     if (!p || !existsSync(lib.scanPath(id))) throw Object.assign(new Error("no picture"), { code: 404 });
     const base = lib.basePath(id);
@@ -886,6 +885,35 @@ export class Core {
       await writeFile(base, jpeg ?? (await readFile(lib.scanPath(id))));
     }
     return { base: lib.rel(base), edit: p.edit ?? { rotate: 0, angle: 0, crop: null } };
+  }
+
+  /**
+   * A part of the page's picture, for a model that looks closer (Model.chat's zoom): `box` is [x1, y1, x2, y2],
+   * 0–1000 across and down the picture the model was shown (the page as edited), at least a tenth of it each way.
+   * Cut from the base picture (sharper: the file as it was added, long side BASE_SIDE), at its own detail, long
+   * side at most MAX_SIDE.
+   */
+  async zoomPart(lib: Library, id: string, box: number[]): Promise<{ jpeg: Buffer; box: number[] }> {
+    const [x1, y1, x2, y2] = box.map((v) => Math.max(0, Math.min(1000, Math.round(Number(v) || 0))));
+    const span = (a: number, b: number) => {
+      const lo = Math.min(a, b),
+        hi = Math.max(a, b);
+      if (hi - lo >= 100) return [lo, hi];
+      const mid = Math.max(50, Math.min(950, (lo + hi) / 2));
+      return [Math.round(mid - 50), Math.round(mid + 50)];
+    };
+    const [l, rt] = span(x1, x2),
+      [t, b] = span(y1, y2);
+    const { base, edit } = await this.picture(id, lib);
+    const c = edit.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+    const crop = {
+      x: c.x + (l / 1000) * c.w,
+      y: c.y + (t / 1000) * c.h,
+      w: ((rt - l) / 1000) * c.w,
+      h: ((b - t) / 1000) * c.h,
+    };
+    const jpeg = await this.renderer.edited(this.#at(join(lib.dir, base)), { ...edit, crop }, MAX_SIDE);
+    return { jpeg, box: [l, t, rt, b] };
   }
 
   /**

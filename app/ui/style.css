@@ -2283,6 +2283,50 @@ html:has(#showdown[open]) {
   color: var(--muted);
   font-size: 13px;
 }
+.sd-zoom {
+  border-top: 0;
+  padding-top: 0;
+}
+.sd-zoom:has(input:disabled) {
+  opacity: 0.55; /* only with thinking */
+  cursor: default;
+}
+.tag.zoom {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: transparent;
+}
+/* where the model looked closer, over the scan (left and top: the picture isn't mirrored) */
+.sdc-scan {
+  position: relative;
+}
+.sdc-scan img {
+  display: block;
+}
+.sdc-zooms {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.sdc-zooms span {
+  position: absolute;
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.sdc-zooms span::before {
+  content: attr(data-n);
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  padding: 0 5px;
+  border-radius: 4px 0 4px 0;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
 .bad-text {
   color: var(--bad);
   font-size: 13px;

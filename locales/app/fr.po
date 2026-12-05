@@ -2008,6 +2008,28 @@ msgctxt "sdPlain"
 msgid "no thinking"
 msgstr "sans réflexion"
 
+msgctxt "sdZoomTag"
+msgid "zoom"
+msgstr "zoom"
+
+msgctxt "sdZoomTitle"
+msgid "While it thinks, it may look closer at parts of the page, as often as it likes."
+msgstr "Pendant qu'il réfléchit, il peut regarder de plus près des parties de la page, aussi souvent qu'il le veut."
+
+msgctxt "sdZoomsN"
+msgid "looked closer once"
+msgid_plural "looked closer {n} times"
+msgstr[0] "a regardé de plus près une fois"
+msgstr[1] "a regardé de plus près {n} fois"
+
+msgctxt "sdZoomLabel"
+msgid "Let it look closer"
+msgstr "Le laisser regarder de plus près"
+
+msgctxt "sdZoomHelp"
+msgid "While it thinks, it can ask to see any part of the page again, larger and sharper, as often as it likes. Only with thinking."
+msgstr "Pendant qu'il réfléchit, il peut demander à revoir n'importe quelle partie de la page, plus grande et plus nette, aussi souvent qu'il le veut. Seulement avec la réflexion."
+
 msgctxt "sdYourModel"
 msgid "your model"
 msgstr "votre modèle"

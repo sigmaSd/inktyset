@@ -6,6 +6,9 @@
 // --models keeps the models whose name contains the text (any case). --size: the page's long side in pixels, 1600 as
 // Inktyset sends it (more: a closer look, and more of the picture's tokens; past 4096 of them, add --image-max-tokens).
 // --think: the model thinks before it writes (up to 12288 tokens in all; give it --ctx 20480).
+// --zoom: the model may look closer at parts of the page (a "zoom" tool: the part rendered again from the PDF, its
+// long side 1600), up to 6 times a page; best with --think, and a context of 32768.
+// --run <name>: read with a llamatop run, through llamatop's gateway (src/llamatop.ts), instead of models.json.
 //
 // Two scores, each the share of tokens that differ from the page's answer (0% the same), as Compare models shows
 // them: "off" on the whole LaTeX; "content off" on what it says, the layout aside (src/score.ts: the math parsed by
@@ -24,7 +27,8 @@ import { parseArgs, promisify } from "node:util";
 import { programPath } from "../src/components.ts";
 import { distance } from "../src/diff.ts";
 import { mtpArgs, splitArgs } from "../src/llamacpp.ts";
-import { effortOff } from "../src/gguf.ts";
+import { effortOff, templateEffortOff } from "../src/gguf.ts";
+import { chatTemplate, gateway } from "../src/llamatop.ts";
 import { pageMessages } from "../src/model.ts";
 import { cleanLatex, PROMPT } from "../src/pipeline.ts";
 import { scorePage } from "../src/score.ts";
@@ -55,6 +59,8 @@ const { values } = parseArgs({
     rescore: { type: "string" },
     size: { type: "string", default: "1600" },
     think: { type: "boolean", default: false },
+    zoom: { type: "boolean", default: false },
+    run: { type: "string" },
   },
 });
 const home = (p: string) => p.replace(/^~(?=\/|$)/, homedir());
@@ -69,23 +75,24 @@ const pages = (JSON.parse(readFileSync(join(BENCH, "pages.json"), "utf8")) as Pa
 );
 // (a run scored again needs neither models nor an engine)
 const reading = !values.rescore;
+const own = reading && !values.run; // an engine of our own (else a llamatop run's)
 const modelsFile = join(BENCH, "models.json");
-if (reading && !existsSync(modelsFile)) {
+if (own && !existsSync(modelsFile)) {
   console.error(
     "no bench/models.json: copy bench/models.example.json and point it at this computer's models",
   );
   process.exit(2);
 }
-const models = (reading ? (JSON.parse(readFileSync(modelsFile, "utf8")) as ModelEntry[]) : [])
+const models = (own ? (JSON.parse(readFileSync(modelsFile, "utf8")) as ModelEntry[]) : [])
   .filter((m) => !values.models || m.name.toLowerCase().includes(values.models.toLowerCase()))
   .map((m) => ({ ...m, model: home(m.model), mmproj: home(m.mmproj), args: splitArgs(m.args ?? "") }));
 const userData = process.env.INKTYSET_USERDATA ?? join(homedir(), ".config", "Inktyset");
-const server = reading ? (values.engine ?? (await programPath(userData, "engine"))) : null;
-if (reading && !server) {
+const server = own ? (values.engine ?? (await programPath(userData, "engine"))) : null;
+if (own && !server) {
   console.error(`no engine: --engine, or download it in Inktyset (looked in ${userData})`);
   process.exit(2);
 }
-if (reading && (!pages.length || !models.length)) {
+if (own && (!pages.length || !models.length)) {
   console.error("no pages or no models to run");
   process.exit(2);
 }
@@ -201,63 +208,225 @@ function stop(proc: ChildProcess) {
   });
 }
 
-/** One reading, as Inktyset's read() asks it (streamed, so a slow one isn't cut off), timed. */
-async function read(url: string, jpeg: Buffer, noThinking: "off" | "none") {
+/** Where to ask: an engine of ours, or a llamatop run (its gateway's key, and the run's name). */
+interface Endpoint {
+  url: string;
+  key?: string;
+  model?: string;
+}
+
+const MAX_ZOOMS = 6;
+const ZOOM_TOOL = {
+  type: "function",
+  function: {
+    name: "zoom",
+    description:
+      "Look closer at part of the page: that part is shown again, larger and sharper. Use it where the writing is " +
+      "small, crowded or unclear (indices, exponents, primes, signs, a letter that could be another) before " +
+      `writing it down; at most ${MAX_ZOOMS} times a page.`,
+    parameters: {
+      type: "object",
+      properties: {
+        box: {
+          type: "array",
+          items: { type: "number" },
+          description:
+            "[x1, y1, x2, y2]: the part to look at, from 0 to 1000 across the page's width and down its height " +
+            "(0, 0 the top left corner)",
+        },
+      },
+      required: ["box"],
+    },
+  },
+};
+
+/** The page's scan size in pixels (its one picture), to know how far a zoom can go. */
+const scans = new Map<string, Promise<{ w: number; h: number }>>();
+function scanSize(p: Page) {
+  if (!scans.has(p.id))
+    scans.set(
+      p.id,
+      run("pdfimages", ["-list", join(BENCH, "cache", `${p.id}.pdf`)]).then(({ stdout }) => {
+        const f = stdout.trim().split("\n")[2]?.trim().split(/\s+/) ?? [];
+        return { w: Number(f[3]) || 1000, h: Number(f[4]) || 1000 };
+      }),
+    );
+  return scans.get(p.id)!;
+}
+
+/**
+ * A part of the page (0–1000 boxes), rendered from its PDF with its long side 1600: past the scan's own detail
+ * when the part is small (at most 3× it), as a closer look shows a small letter over more of the picture's tokens.
+ */
+async function zoomPicture(p: Page, box: number[], file: string): Promise<{ jpeg: Buffer; box: number[] }> {
+  const [x1, y1, x2, y2] = box.map((v) => Math.max(0, Math.min(1000, Number(v) || 0)));
+  // at least a tenth of the page each way, around what was asked
+  const span = (a: number, b: number) => {
+    const lo = Math.min(a, b),
+      hi = Math.max(a, b);
+    if (hi - lo >= 100) return [lo, hi];
+    const mid = Math.max(50, Math.min(950, (lo + hi) / 2));
+    return [mid - 50, mid + 50];
+  };
+  const [l, rt] = span(x1, x2),
+    [t, b] = span(y1, y2);
+  const scan = await scanSize(p);
+  const long = Math.max(scan.w, scan.h);
+  const fw = ((rt - l) / 1000) * (scan.w / long),
+    fh = ((b - t) / 1000) * (scan.h / long);
+  const scale = Math.round(Math.min(3 * long, 1600 / Math.max(fw, fh)));
+  const pw = (scale * scan.w) / long,
+    ph = (scale * scan.h) / long;
+  const out = file.replace(/\.jpg$/, "");
+  await run("pdftoppm", [
+    "-jpeg",
+    "-jpegopt",
+    "quality=92",
+    "-scale-to",
+    String(scale),
+    "-x",
+    String(Math.round((l / 1000) * pw)),
+    "-y",
+    String(Math.round((t / 1000) * ph)),
+    "-W",
+    String(Math.round(((rt - l) / 1000) * pw)),
+    "-H",
+    String(Math.round(((b - t) / 1000) * ph)),
+    "-singlefile",
+    join(BENCH, "cache", `${p.id}.pdf`),
+    out,
+  ]);
+  return { jpeg: await readFile(file), box: [l, t, rt, b].map(Math.round) };
+}
+
+interface ToolCall {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+
+/**
+ * One reading, as Inktyset's read() asks it (streamed, so a slow one isn't cut off), timed. With --zoom, the model's
+ * zooms are answered and it goes on, each round's time and tokens added up; the parts it looked at are saved
+ * (`zoomed`: the file names beside the reading).
+ */
+async function read(at: Endpoint, p: Page, noThinking: "off" | "none", base: string) {
   let peak = vramMiB();
   const sample = setInterval(() => {
     const v = vramMiB();
     if (v !== null) peak = Math.max(peak ?? 0, v);
   }, 1000);
   const t0 = Date.now();
-  const r = await fetch(`${url}/chat/completions`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      messages: pageMessages(jpeg, PROMPT),
-      temperature: 0,
-      top_k: 1,
-      repeat_penalty: 1.05,
-      max_tokens: values.think ? 12288 : 4096,
-      chat_template_kwargs: values.think
-        ? { enable_thinking: true }
-        : { enable_thinking: false, reasoning_effort: noThinking },
-      stream: true,
-      stream_options: { include_usage: true },
-    }),
-  });
-  if (!r.ok || !r.body) throw new Error(`${r.status} ${await r.text()}`);
+  const messages: unknown[] = pageMessages(pictures.get(p.id)!, PROMPT);
+  const zooms: number[][] = [];
   let raw = "",
     thinking = "",
     finish = "",
-    rest = "";
-  let timings: {
-    prompt_n?: number;
-    prompt_ms?: number;
-    predicted_n?: number;
-    predicted_per_second?: number;
-  } = {};
-  for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
-    rest += Buffer.from(chunk).toString("utf8");
-    const lines = rest.split("\n");
-    rest = lines.pop() ?? "";
-    for (const line of lines) {
-      if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
-      const e = JSON.parse(line.slice(6));
-      const delta = e.choices?.[0]?.delta ?? {};
-      raw += delta.content ?? "";
-      thinking += delta.reasoning_content ?? "";
-      if (e.choices?.[0]?.finish_reason) finish = e.choices[0].finish_reason;
-      if (e.timings) timings = e.timings;
+    promptTokens = 0,
+    promptMs = 0,
+    written = 0,
+    writeMs = 0;
+  for (;;) {
+    const r = await fetch(`${at.url}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(at.key ? { authorization: `Bearer ${at.key}` } : {}),
+      },
+      body: JSON.stringify({
+        ...(at.model ? { model: at.model } : {}),
+        messages,
+        ...(values.zoom ? { tools: [ZOOM_TOOL] } : {}),
+        temperature: 0,
+        top_k: 1,
+        repeat_penalty: 1.05,
+        max_tokens: values.think ? 12288 : 4096,
+        chat_template_kwargs: values.think
+          ? { enable_thinking: true }
+          : { enable_thinking: false, reasoning_effort: noThinking },
+        stream: true,
+        stream_options: { include_usage: true },
+      }),
+    });
+    if (!r.ok || !r.body) throw new Error(`${r.status} ${await r.text()}`);
+    let said = "",
+      thought = "",
+      rest = "";
+    const calls: ToolCall[] = [];
+    finish = "";
+    for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
+      rest += Buffer.from(chunk).toString("utf8");
+      const lines = rest.split("\n");
+      rest = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
+        const e = JSON.parse(line.slice(6));
+        const delta = e.choices?.[0]?.delta ?? {};
+        said += delta.content ?? "";
+        thought += delta.reasoning_content ?? "";
+        for (const c of (delta.tool_calls ?? []) as {
+          index: number;
+          id?: string;
+          function?: { name?: string; arguments?: string };
+        }[]) {
+          calls[c.index] ??= { id: "", type: "function", function: { name: "", arguments: "" } };
+          if (c.id) calls[c.index].id = c.id;
+          calls[c.index].function.name += c.function?.name ?? "";
+          calls[c.index].function.arguments += c.function?.arguments ?? "";
+        }
+        if (e.choices?.[0]?.finish_reason) finish = e.choices[0].finish_reason;
+        if (e.timings) {
+          promptTokens += e.timings.prompt_n ?? 0;
+          promptMs += e.timings.prompt_ms ?? 0;
+          written += e.timings.predicted_n ?? 0;
+          writeMs += e.timings.predicted_ms ?? 0;
+        }
+      }
+    }
+    thinking += (thinking && thought ? "\n\n" : "") + thought;
+    raw += said;
+    if (!calls.length) break;
+    messages.push({ role: "assistant", content: said, reasoning_content: thought, tool_calls: calls });
+    for (const c of calls) {
+      let box: number[] = [];
+      try {
+        box = (JSON.parse(c.function.arguments) as { box?: number[] }).box ?? [];
+      } catch {
+        /* said wrong: answered as such */
+      }
+      if (c.function.name !== "zoom" || box.length !== 4 || zooms.length >= MAX_ZOOMS) {
+        messages.push({
+          role: "tool",
+          tool_call_id: c.id,
+          content:
+            zooms.length >= MAX_ZOOMS
+              ? "No more zooms on this page: write it now."
+              : 'Not understood: call zoom with {"box": [x1, y1, x2, y2]}, from 0 to 1000.',
+        });
+        continue;
+      }
+      const z = await zoomPicture(p, box, `${base}.zoom${zooms.length + 1}.jpg`);
+      zooms.push(z.box);
+      console.log(`    zoom ${zooms.length}: [${z.box.join(", ")}]`);
+      messages.push({
+        role: "tool",
+        tool_call_id: c.id,
+        content: [
+          { type: "text", text: `The part [${z.box.join(", ")}] of the page, closer:` },
+          { type: "image_url", image_url: { url: `data:image/jpeg;base64,${z.jpeg.toString("base64")}` } },
+        ],
+      });
     }
   }
   clearInterval(sample);
   return {
     totalSecs: (Date.now() - t0) / 1000,
-    promptTokens: timings.prompt_n ?? null,
-    promptSecs: timings.prompt_ms ? timings.prompt_ms / 1000 : null,
-    writtenTokens: timings.predicted_n ?? null,
-    writeTps: timings.predicted_per_second ?? null,
+    promptTokens: promptTokens || null,
+    promptSecs: promptMs ? promptMs / 1000 : null,
+    writtenTokens: written || null,
+    writeTps: writeMs ? written / (writeMs / 1000) : null,
     finish,
+    zooms,
     peakVramMiB: peak,
     text: cleanLatex(raw),
     thinking,
@@ -292,6 +461,53 @@ const pictures = new Map<string, Buffer>();
 for (const p of pages) pictures.set(p.id, await pagePicture(p));
 
 const results: Record<string, unknown>[] = [];
+
+/** Each page read with one model, its rows saved as they come. */
+async function readPages(
+  name: string,
+  at: Endpoint,
+  noThinking: "off" | "none",
+  more: Record<string, unknown>,
+) {
+  for (const p of pages) {
+    const base = join(out, `${p.id}--${slug(name)}`);
+    const { text, thinking, ...timed } = await read(at, p, noThinking, base);
+    const right = answer(p);
+    const scored = right === null ? { off: null, contentOff: null, formulas: null } : score(text, right);
+    await writeFile(`${base}.tex`, text);
+    if (thinking) await writeFile(`${base}.thinking.txt`, thinking);
+    const row = {
+      model: name,
+      page: p.id,
+      size: Number(values.size),
+      think: values.think,
+      zoom: values.zoom,
+      ...more,
+      ...timed,
+      thinkingChars: thinking.length,
+      ...scored,
+    };
+    results.push(row);
+    console.log(
+      `  ${p.id}: ${timed.totalSecs.toFixed(1)} s` +
+        (scored.off === null
+          ? ""
+          : `, ${(scored.off * 100).toFixed(1)}% off, ${(scored.contentOff! * 100).toFixed(1)}% content off, ` +
+            `formulas ${scored.formulas!.right}/${scored.formulas!.of}`) +
+        (values.zoom ? `, ${timed.zooms.length} zooms` : "") +
+        (timed.finish === "length" ? " (cut at its most tokens)" : ""),
+    );
+    await writeFile(join(out, "results.json"), JSON.stringify(results, null, 2));
+  }
+}
+
+if (values.run) {
+  const gw = await gateway();
+  const name = `${values.run} (llamatop)${values.think ? ", thinking" : ""}${values.zoom ? ", zoom" : ""}`;
+  console.log(`${name}: through ${gw.url}`);
+  const noThinking = templateEffortOff(await chatTemplate(gw, values.run)); // (asking starts the run)
+  await readPages(name, { url: gw.url, key: gw.key, model: values.run }, noThinking, { engine: "llamatop" });
+}
 for (const m of models) {
   console.log(`${m.name}: starting the engine…`);
   let e: Awaited<ReturnType<typeof start>>;
@@ -305,37 +521,12 @@ for (const m of models) {
   try {
     const loadedVramMiB = vramMiB();
     console.log(`  loaded in ${e.loadSecs.toFixed(0)} s`);
-    for (const p of pages) {
-      const { text, thinking, ...timed } = await read(e.url, pictures.get(p.id)!, await effortOff(m.model));
-      const right = answer(p);
-      const scored = right === null ? { off: null, contentOff: null, formulas: null } : score(text, right);
-      const base = join(out, `${p.id}--${slug(m.name)}`);
-      await writeFile(`${base}.tex`, text);
-      if (thinking) await writeFile(`${base}.thinking.txt`, thinking);
-      const row = {
-        model: m.name,
-        page: p.id,
-        size: Number(values.size),
-        think: values.think,
-        engine: e.args,
-        ctx: e.ctx,
-        loadSecs: e.loadSecs,
-        loadedVramMiB,
-        ...timed,
-        thinkingChars: thinking.length,
-        ...scored,
-      };
-      results.push(row);
-      console.log(
-        `  ${p.id}: ${timed.totalSecs.toFixed(1)} s` +
-          (scored.off === null
-            ? ""
-            : `, ${(scored.off * 100).toFixed(1)}% off, ${(scored.contentOff! * 100).toFixed(1)}% content off, ` +
-              `formulas ${scored.formulas!.right}/${scored.formulas!.of}`) +
-          (timed.finish === "length" ? " (cut at 4096 tokens)" : ""),
-      );
-      await writeFile(join(out, "results.json"), JSON.stringify(results, null, 2));
-    }
+    await readPages(m.name, { url: e.url }, await effortOff(m.model), {
+      engine: e.args,
+      ctx: e.ctx,
+      loadSecs: e.loadSecs,
+      loadedVramMiB,
+    });
   } finally {
     await stop(e.proc);
   }

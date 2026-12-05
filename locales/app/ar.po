@@ -2100,6 +2100,32 @@ msgctxt "sdPlain"
 msgid "no thinking"
 msgstr "دون تفكير"
 
+msgctxt "sdZoomTag"
+msgid "zoom"
+msgstr "تكبير"
+
+msgctxt "sdZoomTitle"
+msgid "While it thinks, it may look closer at parts of the page, as often as it likes."
+msgstr "أثناء تفكيره، يمكنه أن ينظر عن قرب إلى أجزاء من الصفحة، كلما أراد."
+
+msgctxt "sdZoomsN"
+msgid "looked closer once"
+msgid_plural "looked closer {n} times"
+msgstr[0] "لم ينظر عن قرب"
+msgstr[1] "نظر عن قرب مرة واحدة"
+msgstr[2] "نظر عن قرب مرتين"
+msgstr[3] "نظر عن قرب {n} مرات"
+msgstr[4] "نظر عن قرب {n} مرة"
+msgstr[5] "نظر عن قرب {n} مرة"
+
+msgctxt "sdZoomLabel"
+msgid "Let it look closer"
+msgstr "دعه ينظر عن قرب"
+
+msgctxt "sdZoomHelp"
+msgid "While it thinks, it can ask to see any part of the page again, larger and sharper, as often as it likes. Only with thinking."
+msgstr "أثناء تفكيره، يمكنه أن يطلب رؤية أي جزء من الصفحة مرة أخرى، أكبر وأوضح، كلما أراد. مع التفكير فقط."
+
 msgctxt "sdYourModel"
 msgid "your model"
 msgstr "نموذجك"

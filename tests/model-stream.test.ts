@@ -129,3 +129,134 @@ test("a llamatop run reads as our engine does, its thinking turned off its templ
     up.close();
   }
 });
+
+/**
+ * A server whose model looks closer once, then writes: asked a page, it thinks and calls zoom; given the part
+ * (a tool answer), it thinks again and writes. As llamatop's gateway when `ctx` (its run's context), the key not
+ * checked; `used`: the prompt's tokens it says it holds.
+ */
+async function zoomServer(ctx = 0, used = 900) {
+  const asked: { tools?: unknown[]; messages: { role: string; content: unknown; tool_calls?: unknown }[] }[] =
+    [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      const url = new URL(req.url ?? "/", "http://x");
+      if (url.pathname === "/v1/models")
+        return res.end(JSON.stringify({ data: [{ id: "m", meta: { ready: true, n_ctx: ctx } }] }));
+      if (url.pathname === "/props") return res.end(JSON.stringify({ chat_template: "" }));
+      const ask = JSON.parse(body);
+      asked.push(ask);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const send = (o: unknown) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+      if (ask.messages.at(-1).role !== "tool") {
+        send({ choices: [{ delta: { reasoning_content: "where?" } }] });
+        send({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "z1",
+                    type: "function",
+                    function: { name: "zoom", arguments: '{"box": [100,' },
+                  },
+                ],
+              },
+            },
+          ],
+        });
+        send({
+          choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: " 200, 400, 300]}" } }] } }],
+        });
+        send({ choices: [{ delta: {}, finish_reason: "tool_calls" }] });
+      } else {
+        send({ choices: [{ delta: { reasoning_content: "seen" } }] });
+        send({ choices: [{ delta: { content: "$x_1$" }, finish_reason: "stop" }] });
+      }
+      send({
+        choices: [],
+        timings: { predicted_n: 5, predicted_ms: 100, prompt_n: 100, prompt_ms: 1000 },
+        usage: { prompt_tokens: used, completion_tokens: 5 },
+      });
+      res.end("data: [DONE]\n\n");
+    });
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  return {
+    url: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+    asked,
+    close: () => server.close(),
+  };
+}
+
+test("a model that looks closer is shown the part it asked for and goes on; its rounds' thinking and tokens add up", async () => {
+  const srv = await zoomServer();
+  try {
+    const model = new Model(scratch("model-zoom"), () => {});
+    model.config = { kind: "server", url: srv.url };
+    const looked: number[][] = [];
+    const zoomed: number[][] = [];
+    const seen: Delta[] = [];
+    const r = await model.chat(
+      [{ role: "user", content: "read it" }],
+      {
+        think: true,
+        onDelta: (d) => seen.push({ ...d }),
+        zoom: {
+          look: async (box) => (looked.push(box), { jpeg: Buffer.from("part"), box }),
+          onZoom: (box) => zoomed.push(box),
+        },
+      },
+      new AbortController().signal,
+    );
+    expect(looked).toEqual([[100, 200, 400, 300]]);
+    expect(zoomed).toEqual(looked);
+    expect(r).toMatchObject({ text: "$x_1$", thinking: "where?\n\nseen", tokens: 10, promptTokens: 200 });
+    expect(seen.at(-1)).toMatchObject({ thinking: "where?\n\nseen", text: "$x_1$" });
+    expect(srv.asked).toHaveLength(2);
+    expect(srv.asked[0].tools).toHaveLength(1);
+    const [, call, part] = srv.asked[1].messages;
+    expect(call).toMatchObject({ role: "assistant", tool_calls: [{ id: "z1", function: { name: "zoom" } }] });
+    expect(part).toMatchObject({
+      role: "tool",
+      content: [
+        { type: "text" },
+        {
+          type: "image_url",
+          image_url: { url: `data:image/jpeg;base64,${Buffer.from("part").toString("base64")}` },
+        },
+      ],
+    });
+  } finally {
+    srv.close();
+  }
+});
+
+test("a model whose context has no room for another part is told to write with what it has seen", async () => {
+  const srv = await zoomServer(8000, 3000); // 3000 held: a part and the page still to write wouldn't fit in 8000
+  try {
+    const model = new Model(scratch("model-zoom-full"), () => {});
+    model.config = { kind: "llamatop", name: "m", url: srv.url, apiKey: "k" };
+    let looked = 0;
+    const r = await model.chat(
+      [{ role: "user", content: "read it" }],
+      {
+        think: true,
+        onDelta: () => {},
+        zoom: { look: async (box) => (looked++, { jpeg: Buffer.from(""), box }) },
+      },
+      new AbortController().signal,
+    );
+    expect(looked).toBe(0);
+    expect(srv.asked[1].messages.at(-1)).toMatchObject({
+      role: "tool",
+      content: expect.stringContaining("no more room"),
+    });
+    expect(r.text).toBe("$x_1$");
+  } finally {
+    srv.close();
+  }
+});

@@ -23,6 +23,8 @@ interface Reading {
   rev: number;
   unk: number;
   empty: boolean;
+  /** The parts it looked closer at ([x1, y1, x2, y2], 0–1000 of the page's picture). */
+  zooms?: number[][];
   outdated: boolean;
   /** How far what it read is from the user's text, the layout aside (null: the page isn't checked). */
   score: number | null;
@@ -43,6 +45,8 @@ interface Contender {
   kind: "builtin" | "files" | "server" | "llamatop";
   name: string;
   think: boolean;
+  /** While it thinks, it may look closer at parts of the page. */
+  zoom: boolean;
   file: string;
   app: boolean;
   /** Its own instructions (null: Settings'). */
@@ -82,6 +86,8 @@ interface Live {
   thinkTokens: number;
   textTokens: number;
   firstAt: number | null;
+  /** The parts it looked closer at so far. */
+  zooms?: number[][];
   thinking?: string;
   text?: string;
 }
@@ -144,6 +150,7 @@ const liveCounts = (l: Live) => {
   return [
     l.thinkTokens ? t("sdThoughtN", { n: l.thinkTokens }) : "",
     l.textTokens ? t("sdWrittenN", { n: l.textTokens }) : "",
+    l.zooms?.length ? t("sdZoomsN", { n: l.zooms.length }) : "",
     n > 1 && secs > 1 ? t("sdSpeed", { n: Math.round(n / secs) }) : "",
   ].filter(Boolean);
 };
@@ -322,6 +329,7 @@ function draw() {
       <div class="sd-name" title="${esc(c.file)}"><b dir="auto">${esc(c.name)}</b></div>
       <div class="sd-tags">
         <span class="tag${c.think ? " think" : ""}">${t(c.think ? "sdThinking" : "sdPlain")}</span>
+        ${c.zoom ? `<span class="tag zoom" title="${esc(t("sdZoomTitle"))}">${t("sdZoomTag")}</span>` : ""}
         ${c.prompt ? `<span class="tag own" title="${esc(c.prompt.slice(0, 600))}">${t("sdOwnPrompt")}</span>` : ""}
         ${usable(c) ? `<span class="tag examples">${t("sdExamplesTag", { n: usable(c) })}</span>` : ""}
         ${c.mtp ? `<span class="tag mtp" title="${esc(t("sdMtpTitle"))}">${t("sdMtp")}</span>` : ""}
@@ -524,6 +532,7 @@ async function drawCell() {
   }
   $("#sdcTitle").textContent = `${t("pageN", { n: pageNumber(p.id) })} · ${c.name}`;
   $<HTMLImageElement>("#sdcScan").src = `/files/scans/${p.id}.jpg`;
+  drawZooms(making ? undefined : r?.zooms);
   $("#sdcStop").hidden = !making;
   $("[data-sd=again]", $("#sdCell")).hidden = making;
   if (making || !r) {
@@ -559,6 +568,7 @@ async function drawCell() {
           ? t("sdTokens", { n: r.tokens })
           : "",
       typeof r.tps === "number" ? tps(r.tps) : "",
+      r.zooms ? t("sdZoomsN", { n: r.zooms.length }) : "",
       r.examples?.length
         ? t("sdShownPages", { pages: r.examples.map((id) => t("pageN", { n: pageNumber(id) })).join(", ") })
         : "",
@@ -599,6 +609,20 @@ async function drawCell() {
   $("#sdcThinkingText").textContent = d.thinking;
 }
 
+/** Where on the scan the model looked closer: each part a numbered box, in the order it asked. */
+function drawZooms(boxes: number[][] = []) {
+  const box = $("#sdcZooms");
+  const key = JSON.stringify(boxes);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.innerHTML = boxes
+    .map(
+      ([x1, y1, x2, y2], i) =>
+        `<span data-n="${i + 1}" style="left:${x1 / 10}%;top:${y1 / 10}%;width:${(x2 - x1) / 10}%;height:${(y2 - y1) / 10}%"></span>`,
+    )
+    .join("");
+}
+
 /** The open cell's reading as it comes: what it does, its thinking and text so far (kept scrolled to the end). */
 function drawLive() {
   if (!sd || !cur || !liveTimer) return;
@@ -607,6 +631,7 @@ function drawLive() {
   const w = sd.working?.contender === cur.contender && sd.working.page === cur.page ? sd.working : null;
   const l = live?.contender === cur.contender && live.page === cur.page ? live : null;
   const loading = !w?.phase;
+  drawZooms(l?.zooms);
   $("#sdcTags").innerHTML =
     `<span class="tag${c?.think ? " think" : ""}">${t(c?.think ? "sdThinking" : "sdPlain")}</span>
     <span class="note">${[
@@ -757,6 +782,7 @@ function openAdd(c?: Contender) {
     $<HTMLInputElement>("#sdName").value = c.model;
     runChosen = c.kind === "llamatop" ? c.model : "";
     $<HTMLInputElement>("#sdThink").checked = c.think;
+    $<HTMLInputElement>("#sdZoom").checked = c.zoom;
     $<HTMLInputElement>("#sdExamples").value = String(c.examples);
     $<HTMLInputElement>(
       `#sdAddForm input[name="sdPrompt"][value="${c.prompt ? "own" : "settings"}"]`,
@@ -784,6 +810,7 @@ function formColumn() {
     name: kind === "llamatop" ? $<HTMLSelectElement>("#sdRun").value : val("#sdName"),
     apiKey: val("#sdKey"),
     think: $<HTMLInputElement>("#sdThink").checked,
+    zoom: $<HTMLInputElement>("#sdThink").checked && $<HTMLInputElement>("#sdZoom").checked,
     examples: Number($<HTMLInputElement>("#sdExamples").value),
   };
 }
@@ -812,6 +839,10 @@ function addForm() {
   $("#sdAddLlamatop").hidden = kind !== "llamatop";
   if (kind === "llamatop" && llamatopRuns === null) void listRuns();
   runRoom();
+  // a closer look is taken while it thinks: only with thinking
+  const zoom = $<HTMLInputElement>("#sdZoom");
+  zoom.disabled = !$<HTMLInputElement>("#sdThink").checked;
+  if (zoom.disabled) zoom.checked = false;
   $("#sdModelFile").textContent = files.model || t("sdNoFile");
   $("#sdMmprojFile").textContent = files.mmproj || t("sdNoFile");
   const own = $<HTMLInputElement>('#sdAddForm input[name="sdPrompt"]:checked')?.value === "own";

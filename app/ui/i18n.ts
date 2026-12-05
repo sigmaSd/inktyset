@@ -469,6 +469,12 @@ export const UI_SOURCE = {
   sdClosest: "closest",
   sdThinking: "thinking",
   sdPlain: "no thinking",
+  sdZoomTag: "zoom",
+  sdZoomTitle: "While it thinks, it may look closer at parts of the page, as often as it likes.",
+  sdZoomsN: { one: "looked closer once", other: "looked closer {n} times" },
+  sdZoomLabel: "Let it look closer",
+  sdZoomHelp:
+    "While it thinks, it can ask to see any part of the page again, larger and sharper, as often as it likes. Only with thinking.",
   sdYourModel: "your model",
   sdUse: "Use this model",
   sdUseTitle: "Read new pages with this model (Settings → Model). Pages are read without thinking.",

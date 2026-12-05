@@ -478,7 +478,10 @@
       <div class="sdc-body">
         <div class="sdc-pane">
           <div class="pane-label" data-i18n="scan">Scan</div>
-          <img id="sdcScan" alt="Scan of the page" data-i18n-alt="scanAlt" />
+          <div class="sdc-scan">
+            <img id="sdcScan" alt="Scan of the page" data-i18n-alt="scanAlt" />
+            <div class="sdc-zooms" id="sdcZooms" aria-hidden="true"></div>
+          </div>
         </div>
         <div class="sdc-pane">
           <div class="pane-label" data-i18n="preview">Preview</div>
@@ -582,6 +585,16 @@
             ><b data-i18n="sdThinkLabel">Let it think before it writes</b
             ><small data-i18n="sdThinkHelp"
               >Much slower (minutes a page), sometimes reads better.</small
+            ></span
+          ></label
+        >
+        <label class="sd-think sd-zoom"
+          ><input type="checkbox" id="sdZoom" />
+          <span
+            ><b data-i18n="sdZoomLabel">Let it look closer</b
+            ><small data-i18n="sdZoomHelp"
+              >While it thinks, it can ask to see any part of the page again, larger and sharper, as often as
+              it likes. Only with thinking.</small
             ></span
           ></label
         >

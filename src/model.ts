@@ -99,6 +99,8 @@ export class Model {
   /** llamatop: its gateway, and whether the run was started by our asking (then stopped by stop()). */
   #gateway: llamatop.Gateway | null = null;
   #startedRun = false;
+  /** A llamatop run's context, in tokens (0: not said). */
+  #runCtx = 0;
   /** Only Inktyset may use the engine (a web page could otherwise reach 127.0.0.1). */
   readonly #key = randomBytes(24).toString("hex");
   readonly #base: string;
@@ -315,6 +317,7 @@ export class Model {
       if (!run) throw new Error(msg("llamatopNoRun", { name }));
       this.#gateway = gw;
       this.#startedRun = !run.ready;
+      this.#runCtx = run.ctx;
       this.#noThinking = templateEffortOff(await llamatop.chatTemplate(gw, name));
       this.#url = gw.url;
     } catch (e) {
@@ -322,6 +325,12 @@ export class Model {
       throw e;
     }
     this.#set("ready");
+  }
+
+  /** How many tokens the engine holds, when it's known: ours (as started), a llamatop run's (once connected). */
+  get context(): number | null {
+    if (this.ownEngine) return this.config.ctx ?? 12288;
+    return this.kind === "llamatop" && this.#runCtx ? this.#runCtx : null;
   }
 
   /** The engine is ours to start (built-in, model files), not another program's (a server, llamatop). */
@@ -419,42 +428,128 @@ export class Model {
   /**
    * A chat answer (src/chat.ts), streamed: `onDelta` gets the thinking and the answer so far. Thinking is on
    * for our own engine; another program's server gets only the standard fields and decides.
+   *
+   * `zoom`: the model may look closer at parts of the picture (the "zoom" tool, ZOOM_TOOL), as often as it likes:
+   * each part is shown to it and it goes on, until it writes its answer. When the context it has left wouldn't hold
+   * another part and the answer (known for our engine and llamatop's), it is told to write with what it has seen.
+   * The answer's thinking, text and tokens are those of all its rounds.
    */
   async chat(
     messages: unknown[],
-    opts: { think: boolean; maxTokens?: number; onDelta: (d: Delta) => void },
+    opts: { think: boolean; maxTokens?: number; onDelta: (d: Delta) => void; zoom?: Zooming },
     signal: AbortSignal,
   ) {
     const url = await this.ensure();
     const server = this.kind === "server";
     if (server) await checkLocalUrl(this.config.url ?? "");
-    const body = server
-      ? {
-          ...(this.config.name ? { model: this.config.name } : {}),
-          messages,
-          stream: true,
-          ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}), // none: until done or the context is full
-          temperature: 0.6,
-        }
-      : {
-          ...(this.kind === "llamatop" ? { model: this.config.name } : {}),
-          messages,
-          stream: true,
-          stream_options: { include_usage: true }, // how much it wrote, in the last event
-          ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}), // none: until done or the context is full
-          // Qwen's advice with thinking; without, steadier than its advice (0.7): the chat's fixes must keep to
-          // the change format, and at 0.7 one try in three didn't (tested, 2026-11-13)
-          temperature: opts.think ? 0.6 : 0.3,
-          top_p: opts.think ? 0.95 : 0.8,
-          top_k: 20,
-          chat_template_kwargs: {
-            enable_thinking: opts.think,
-            reasoning_effort: opts.think ? "high" : this.#noThinking,
-          },
+    const asked = [...messages];
+    const body = () =>
+      server
+        ? {
+            ...(this.config.name ? { model: this.config.name } : {}),
+            messages: asked,
+            ...(opts.zoom ? { tools: [ZOOM_TOOL] } : {}),
+            stream: true,
+            ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}), // none: until done or the context is full
+            temperature: 0.6,
+          }
+        : {
+            ...(this.kind === "llamatop" ? { model: this.config.name } : {}),
+            messages: asked,
+            ...(opts.zoom ? { tools: [ZOOM_TOOL] } : {}),
+            stream: true,
+            stream_options: { include_usage: true }, // how much it wrote, in the last event
+            ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}), // none: until done or the context is full
+            // Qwen's advice with thinking; without, steadier than its advice (0.7): the chat's fixes must keep to
+            // the change format, and at 0.7 one try in three didn't (tested, 2026-11-13)
+            temperature: opts.think ? 0.6 : 0.3,
+            top_p: opts.think ? 0.95 : 0.8,
+            top_k: 20,
+            chat_template_kwargs: {
+              enable_thinking: opts.think,
+              reasoning_effort: opts.think ? "high" : this.#noThinking,
+            },
+          };
+    // the rounds before this one: their thinking, text and tokens, to which this one's are added
+    const before = { text: "", thinking: "", textTokens: 0, thinkTokens: 0 };
+    const total = { written: 0, writeMs: 0, promptN: 0, promptMs: 0 };
+    let refused = false;
+    for (;;) {
+      const r = await this.#post(url, body(), signal);
+      const round = await streamed(r, (d) =>
+        opts.onDelta({
+          text: before.text + d.text,
+          thinking: joined(before.thinking, d.thinking),
+          textTokens: before.textTokens + d.textTokens,
+          thinkTokens: before.thinkTokens + d.thinkTokens,
+        }),
+      );
+      const split = splitThinking(round.raw, round.thinking);
+      const t = round.used.timings;
+      total.written += t?.predicted_n ?? round.used.usage?.completion_tokens ?? 0;
+      total.writeMs += t?.predicted_ms ?? 0;
+      total.promptN += t?.prompt_n ?? 0;
+      total.promptMs += t?.prompt_ms ?? 0;
+      before.text += split.text;
+      before.thinking = joined(before.thinking, split.thinking);
+      before.textTokens += round.textTokens;
+      before.thinkTokens += round.thinkTokens;
+      if (!opts.zoom || !round.calls.length || refused) {
+        // (refused already, and it asks again: what it wrote is the answer)
+        return {
+          text: before.text,
+          thinking: before.thinking,
+          finish: round.finish,
+          tokens: total.written || null,
+          tps: total.writeMs ? total.written / (total.writeMs / 1000) : (t?.predicted_per_second ?? null),
+          promptTokens: total.promptN || null,
+          promptSecs: total.promptMs ? total.promptMs / 1000 : null,
+          inTokens: round.used.usage?.prompt_tokens ?? null,
         };
-    const r = await this.#post(url, body, signal);
-    const { raw, thinking, finish, used } = await streamed(r, opts.onDelta);
-    return { ...splitThinking(raw, thinking), finish, ...speed(used) };
+      }
+      asked.push({
+        role: "assistant",
+        content: split.text,
+        ...(split.thinking ? { reasoning_content: split.thinking } : {}),
+        tool_calls: round.calls,
+      });
+      const used = (round.used.usage?.prompt_tokens ?? 0) + (round.used.usage?.completion_tokens ?? 0);
+      const ctx = this.context;
+      const full = ctx !== null && used > 0 && used + ZOOM_ROOM > ctx;
+      for (const c of round.calls) {
+        let box: number[] = [];
+        try {
+          box = (JSON.parse(c.function.arguments || "{}") as { box?: number[] }).box ?? [];
+        } catch {
+          /* said wrong: told so */
+        }
+        const ok = c.function.name === "zoom" && Array.isArray(box) && box.length === 4;
+        if (full || !ok) {
+          refused ||= full;
+          asked.push({
+            role: "tool",
+            tool_call_id: c.id,
+            content: full
+              ? "There is no more room to look closer: write the page now, with what you have seen."
+              : 'Not understood: call zoom with {"box": [x1, y1, x2, y2]}, each from 0 to 1000.',
+          });
+          continue;
+        }
+        const part = await opts.zoom.look(box);
+        opts.zoom.onZoom?.(part.box);
+        asked.push({
+          role: "tool",
+          tool_call_id: c.id,
+          content: [
+            { type: "text", text: `The part [${part.box.join(", ")}] of the page, closer:` },
+            {
+              type: "image_url",
+              image_url: { url: `data:image/jpeg;base64,${part.jpeg.toString("base64")}` },
+            },
+          ],
+        });
+      }
+    }
   }
 
   /** Ask the engine; an error answer becomes an error. */
@@ -517,7 +612,14 @@ async function streamed(r: Response, onDelta: (d: Delta) => void) {
     rawTokens = 0,
     thinkTokens = 0,
     used: Usage = {};
-  if (!r.body) return { raw, thinking, finish, used };
+  const calls: ToolCall[] = [];
+  const counts = () => {
+    const split = splitThinking(raw, thinking);
+    // thinking between <think> tags in the text: its tokens are the thinking's (as near as can be told)
+    const inTags = raw.length ? Math.round((rawTokens * (raw.length - split.text.length)) / raw.length) : 0;
+    return { split, textTokens: rawTokens - inTags, thinkTokens: thinkTokens + inTags };
+  };
+  if (!r.body) return { raw, thinking, finish, used, calls, textTokens: 0, thinkTokens: 0 };
   const decoder = new TextDecoder();
   for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
     const piece = decoder.decode(chunk, { stream: true });
@@ -540,31 +642,89 @@ async function streamed(r: Response, onDelta: (d: Delta) => void) {
         thinking += thought;
         if (said) rawTokens++;
         if (thought) thinkTokens++;
+        for (const t of c?.delta?.tool_calls ?? []) {
+          const at = t.index ?? calls.length;
+          calls[at] ??= { id: "", type: "function", function: { name: "", arguments: "" } };
+          if (t.id) calls[at].id = t.id;
+          calls[at].function.name += t.function?.name ?? "";
+          calls[at].function.arguments += t.function?.arguments ?? "";
+        }
         if (c?.finish_reason) finish = c.finish_reason;
       } catch {
         /* a line that isn't an event: not worth failing for */
       }
     }
-    const split = splitThinking(raw, thinking);
-    // thinking between <think> tags in the text: its tokens are the thinking's (as near as can be told)
-    const inTags = raw.length ? Math.round((rawTokens * (raw.length - split.text.length)) / raw.length) : 0;
-    onDelta({ ...split, textTokens: rawTokens - inTags, thinkTokens: thinkTokens + inTags });
+    const n = counts();
+    onDelta({ ...n.split, textTokens: n.textTokens, thinkTokens: n.thinkTokens });
   }
   if (!events && whole.trim().startsWith("{")) {
     try {
       const resp = JSON.parse(whole) as {
-        choices?: { message?: { content?: string; reasoning_content?: string }; finish_reason?: string }[];
+        choices?: {
+          message?: { content?: string; reasoning_content?: string; tool_calls?: ToolCall[] };
+          finish_reason?: string;
+        }[];
       } & Usage;
       raw = resp.choices?.[0]?.message?.content ?? "";
       thinking = resp.choices?.[0]?.message?.reasoning_content ?? "";
+      calls.push(...(resp.choices?.[0]?.message?.tool_calls ?? []));
       finish = resp.choices?.[0]?.finish_reason ?? "";
       used = resp;
     } catch {
       /* not an answer either: nothing said */
     }
   }
-  return { raw, thinking, finish, used };
+  const n = counts();
+  return { raw, thinking, finish, used, calls, textTokens: n.textTokens, thinkTokens: n.thinkTokens };
 }
+
+/** A tool the model asked for, as OpenAI's API says it. */
+interface ToolCall {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+
+/** Thinking of two rounds, one after the other. */
+const joined = (a: string, b: string) => (a && b ? `${a}\n\n${b}` : a || b);
+
+/**
+ * The model looking closer (Model.chat): `look` gives the part of the page a box says ([x1, y1, x2, y2], 0–1000
+ * across and down what it was shown) as a JPEG, and the box it is (made larger when it was too small); `onZoom`
+ * is told each part looked at.
+ */
+export interface Zooming {
+  look(box: number[]): Promise<{ jpeg: Buffer; box: number[] }>;
+  onZoom?: (box: number[]) => void;
+}
+
+/** Room a closer look needs in the context: its picture, and the page still to be written after it. */
+const ZOOM_ROOM = 2500 + 4096;
+
+/** The tool that lets a model look closer at part of the page (OpenAI's tools format). */
+export const ZOOM_TOOL = {
+  type: "function",
+  function: {
+    name: "zoom",
+    description:
+      "Look closer at part of the page: that part is shown again, larger and sharper. Use it where the writing " +
+      "is small, crowded or unclear (indices, exponents, primes, signs, a letter that could be another) before " +
+      "writing it down, as often as you need.",
+    parameters: {
+      type: "object",
+      properties: {
+        box: {
+          type: "array",
+          items: { type: "number" },
+          description:
+            "[x1, y1, x2, y2]: the part to look at, from 0 to 1000 across the page's width and down its height " +
+            "(0, 0 the top left corner)",
+        },
+      },
+      required: ["box"],
+    },
+  },
+};
 
 /** A page read before and its text (the user's, checked): shown to the model before the page to read. */
 export interface Example {
@@ -590,7 +750,13 @@ export function pageMessages(jpeg: Buffer, prompt: string, examples: Example[] =
 /** What an answer tells of its making: the tokens written (OpenAI's usage), and llama.cpp's own timings. */
 interface Usage {
   usage?: { completion_tokens?: number; prompt_tokens?: number };
-  timings?: { predicted_n?: number; predicted_per_second?: number; prompt_n?: number; prompt_ms?: number };
+  timings?: {
+    predicted_n?: number;
+    predicted_ms?: number;
+    predicted_per_second?: number;
+    prompt_n?: number;
+    prompt_ms?: number;
+  };
 }
 
 /**
@@ -611,7 +777,12 @@ function speed(u: Usage) {
 }
 
 interface StreamChoice {
-  delta?: { content?: string; reasoning_content?: string; reasoning?: string };
+  delta?: {
+    content?: string;
+    reasoning_content?: string;
+    reasoning?: string;
+    tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[];
+  };
   finish_reason?: string | null;
 }
 
