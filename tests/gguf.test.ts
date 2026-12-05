@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { writeGguf } from "./_gguf.ts";
 import { scratch } from "./_env.ts";
-import { ggufSettings, mtpLayers } from "../src/gguf.ts";
+import { effortOff, ggufSettings, mtpLayers } from "../src/gguf.ts";
 
 test("a model file's settings, its vocabulary skipped over (more than a read's worth of it)", async () => {
   const dir = scratch("gguf");
@@ -45,4 +45,33 @@ test("a model without the layer to guess ahead, one that uses it for something e
   writeFileSync(cut, Buffer.from("GGUF\x03\x00\x00\x00", "latin1"));
   expect(await mtpLayers(cut)).toBe(0);
   expect(await mtpLayers(join(dir, "gone.gguf"))).toBe(0);
+});
+
+test("the word that turns thinking off, as the model's chat template takes it", async () => {
+  const dir = scratch("gguf-effort");
+  const write = (name: string, template?: string) => {
+    const file = join(dir, name);
+    writeGguf(file, {
+      "general.architecture": "x",
+      ...(template ? { "tokenizer.chat_template": template } : {}),
+    });
+    return file;
+  };
+  // Qwen4's lists its efforts and refuses any other: "none" was an error 500 from the engine
+  const qwen4 = write(
+    "qwen4.gguf",
+    "{%- if reasoning_effort is not none and reasoning_effort not in ('xhigh', 'high', 'low', 'off') -%}",
+  );
+  expect(await effortOff(qwen4)).toBe("off");
+  // Inkling 2's thinks unless told "none"; a template without a list, or none, gets "none" as before
+  expect(
+    await effortOff(write("inkling.gguf", "reasoning_effort not in ('none', 'low', 'medium', 'high')")),
+  ).toBe("none");
+  expect(
+    await effortOff(
+      write("qwen35.gguf", "{%- if enable_thinking is defined and enable_thinking is false %}"),
+    ),
+  ).toBe("none");
+  expect(await effortOff(write("plain.gguf"))).toBe("none");
+  expect(await effortOff(join(dir, "gone.gguf"))).toBe("none");
 });

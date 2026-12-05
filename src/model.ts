@@ -15,6 +15,7 @@ import { readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { basename, join } from "node:path";
 import { dirOf, MODEL_FILES, programPath } from "./components.ts";
+import { effortOff } from "./gguf.ts";
 import { mtpArgs, noMtp } from "./engine-profile.ts";
 import { checkLocalUrl } from "./local.ts";
 
@@ -88,6 +89,8 @@ export class Model {
   detail = "";
   #proc: ChildProcess | null = null;
   #url = ""; // the API, ".../v1"
+  /** How the model's chat template says "don't think" (src/gguf.ts effortOff): "none", or Qwen4's "off". */
+  #noThinking: "off" | "none" = "none";
   #starting: Promise<void> | null = null;
   /** Only Inktyset may use the engine (a web page could otherwise reach 127.0.0.1). */
   readonly #key = randomBytes(24).toString("hex");
@@ -189,6 +192,7 @@ export class Model {
     const model = own ? this.config.modelFile! : join(dir, MODEL_FILES[0].file);
     // guessing ahead with the model's own layer for it, when it has one (src/engine-profile.ts)
     const mtp = await mtpArgs(bin, model, this.config.args ?? []);
+    this.#noThinking = await effortOff(model);
     const args = [
       "-m",
       model,
@@ -366,7 +370,7 @@ export class Model {
           repeat_penalty: 1.05,
           max_tokens: 4096,
           // Qwen3.5 thinks by default, and so does Inkling 2 (its switch is the effort): we want the transcription
-          chat_template_kwargs: { enable_thinking: false, reasoning_effort: "none" },
+          chat_template_kwargs: { enable_thinking: false, reasoning_effort: this.#noThinking },
         };
     const r = await this.#post(url, body, signal);
     const { raw, thinking, finish, used } = await streamed(r, onDelta);
@@ -405,7 +409,7 @@ export class Model {
           top_k: 20,
           chat_template_kwargs: {
             enable_thinking: opts.think,
-            reasoning_effort: opts.think ? "high" : "none",
+            reasoning_effort: opts.think ? "high" : this.#noThinking,
           },
         };
     const r = await this.#post(url, body, signal);

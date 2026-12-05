@@ -120,6 +120,33 @@ export async function ggufSettings(file: string): Promise<Map<string, Value>> {
   }
 }
 
+const efforts = new Map<string, Promise<"off" | "none">>();
+
+/**
+ * The reasoning effort that turns the model's thinking off, as its chat template spells it: "off" when the template
+ * lists its efforts and "off" is one of them (Qwen4's: xhigh, high, low or off, anything else refused), else "none"
+ * (Inkling 2's, which thinks unless told "none"). Once per file, as mtpLayers.
+ */
+export async function effortOff(file: string): Promise<"off" | "none"> {
+  const st = await stat(file).catch(() => null);
+  if (!st) return "none";
+  const key = `${file}\n${st.size}\n${st.mtimeMs}`;
+  let e = efforts.get(key);
+  if (!e) {
+    e = ggufSettings(file).then(
+      (s) => {
+        const template = String(s.get("tokenizer.chat_template") ?? "");
+        // "reasoning_effort not in ('xhigh', 'high', 'low', 'off')"
+        const listed = /reasoning_effort\b[^\n]*?not in\s*\(([^)]*)\)/.exec(template)?.[1] ?? "";
+        return /'off'/.test(listed) && !/'none'/.test(listed) ? "off" : "none";
+      },
+      () => "none" as const,
+    );
+    efforts.set(key, e);
+  }
+  return await e;
+}
+
 const mtps = new Map<string, Promise<number>>();
 
 /**

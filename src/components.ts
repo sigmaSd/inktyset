@@ -29,7 +29,7 @@ interface Component {
   unpack: boolean;
 }
 
-const LLAMA = "b12651"; // llama.cpp release: Vulkan builds (Linux, Windows) and Metal (macOS)
+const LLAMA = "b12977"; // llama.cpp release: Vulkan builds (Linux, Windows) and Metal (macOS)
 const LLAMA_URL = `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA}/`;
 const TECTONIC_URL = "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/";
 const MODEL_URL =
@@ -38,26 +38,26 @@ const MODEL_URL =
 const ENGINES: Record<string, Download> = {
   "linux-x64": {
     file: `llama-${LLAMA}-bin-ubuntu-vulkan-x64.tar.gz`,
-    size: 36976824,
-    sha256: "0bbcf2093f15c64c8a9bf54b809c9b2c812b982992dc2fbc9b36720c1d32cf13",
+    size: 36505403,
+    sha256: "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a",
     url: "",
   },
   "win32-x64": {
     file: `llama-${LLAMA}-bin-win-vulkan-x64.zip`,
-    size: 38939211,
-    sha256: "e58fa9a137d8046c69334005ad6fb3e904ddc7e56f2a61ad1b844335826ef3f4",
+    size: 38599391,
+    sha256: "7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f",
     url: "",
   },
   "darwin-arm64": {
     file: `llama-${LLAMA}-bin-macos-arm64.tar.gz`,
-    size: 16644358,
-    sha256: "264fd872de61679c45ad57e1e21c2a2a54e29b35734ecf3d50f24166447ab8d2",
+    size: 17066377,
+    sha256: "3eca6041c3a4e1a42c56136c34b88c55f5dc52028b8947f3e688548de1d7b1c9",
     url: "",
   },
   "darwin-x64": {
     file: `llama-${LLAMA}-bin-macos-x64.tar.gz`,
-    size: 12434934,
-    sha256: "34c19771545479a783d3b68c446383ab703033890c052d3ff0b860a5c9f59e56",
+    size: 12780508,
+    sha256: "3c8fd1a9910907f13bb47481499222bad2ad47d23772347cb1c16663ace83a0f",
     url: "",
   },
 };
