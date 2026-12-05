@@ -82,6 +82,17 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="1.3.0" date="2026-12-05">
+      <description>
+        <p>Drawings kept as drawn: the model can find each figure, diagram or graph on the page and put it into the text as a picture cut from your photo, as it is, at its place among the paragraphs (Settings, Reading instructions; off by default). Saving the document puts the drawings in a folder beside it.</p>
+        <ul>
+          <li>Pages can be read with a llamatop run, which starts llama.cpp the way you set it up for your card (faster on AMD cards with llama.cpp's ROCm build). In Compare models a llamatop run is a column, and the columns' own engine options are gone.</li>
+          <li>Qwen4 reads pages: llama.cpp b12977.</li>
+          <li>Models that can guess ahead (MTP) write about twice as fast.</li>
+          <li>Compare models: a thinking column can look closer at parts of the page, and thinks until it is done instead of stopping at 16384 tokens.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-11-26">
       <description>
         <p>Compare models: find which model reads your handwriting best. Several models read the session's pages side by side, each reading scored against the pages you checked: how much of what it says differs (layout aside), how many formulas are exactly right, whether it compiles, and how long it took. Use this model makes the winner read your next pages.</p>
