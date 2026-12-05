@@ -2,10 +2,11 @@
 // page of a running Inktyset (started with --dev, on a copy of some pages) and saves PNGs.
 //
 //   INKTYSET_DATA=… INKTYSET_USERDATA=… electron . --dev --no-window     (prints the link)
-//   node tools/screenshots.ts '<link with ?k=…>' docs/screenshots [pages|compare-models]
+//   node tools/screenshots.ts '<link with ?k=…>' docs/screenshots [pages|compare-models|figures]
 //
 // pages (the default): the page list and the Compare view of the first page. compare-models: the Compare models
-// view, and its column marked closest opened (pages read by several models, one of them checked).
+// view, and its column marked closest opened (pages read by several models, one of them checked). figures: the
+// Compare view of the first page (read with drawings kept: Settings → Reading instructions), then that setting.
 //
 // Needs google-chrome or chromium on PATH. Only the page is captured, not the window around it. Dark theme
 // only: the README and the website show the app dark.
@@ -16,9 +17,9 @@ import { join } from "node:path";
 import { which } from "../src/run.ts";
 
 const [link, out = "docs/screenshots", set = "pages"] = process.argv.slice(2);
-if (!link?.includes("?k=") || !["pages", "compare-models"].includes(set)) {
+if (!link?.includes("?k=") || !["pages", "compare-models", "figures"].includes(set)) {
   console.error(
-    "usage: node tools/screenshots.ts '<link printed by --dev>' [out-dir] [pages|compare-models]",
+    "usage: node tools/screenshots.ts '<link printed by --dev>' [out-dir] [pages|compare-models|figures]",
   );
   process.exit(2);
 }
@@ -107,6 +108,19 @@ for (const dark of [true]) {
     })()`);
     await sleep(2000);
     await shot(`compare-models-reading-${suffix}.png`);
+    continue;
+  }
+  if (set === "figures") {
+    await js(`document.querySelector(".card [data-act=compare]").click()`);
+    await sleep(1800);
+    await shot(`figures-compare-${suffix}.png`);
+    await js(`document.querySelector("#compare").close()`);
+    await sleep(600);
+    await js(`document.querySelector("#settingsBtn").click()`);
+    await sleep(800);
+    await js(`document.querySelector("#setFigures").closest("section").scrollIntoView({ block: "start" })`);
+    await sleep(400);
+    await shot(`figures-setting-${suffix}.png`);
     continue;
   }
   await js(`document.querySelector("#compare").open && document.querySelector("#compare").close()`);
