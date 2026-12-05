@@ -695,6 +695,16 @@ msgctxt "typstHelp"
 msgid "For Typst output; downloaded when first needed ({size})."
 msgstr "Pour la sortie Typst ; téléchargé au premier besoin ({size})."
 
+#. A setting: while it reads a page, the model cuts its drawings out of the photo and puts them in the text
+msgctxt "figuresSetting"
+msgid "Cut drawings out of the page"
+msgstr "Découper les dessins de la page"
+
+#. Tools: things a model can do while it answers (look closer, cut out a drawing)
+msgctxt "figuresHelp"
+msgid "The model puts each figure, diagram or graph into the text as a picture cut from the page, instead of describing it. The model must take tools: the built-in one does."
+msgstr "Le modèle met chaque figure, schéma ou graphique dans le texte comme une image découpée de la page, au lieu de le décrire. Le modèle doit accepter les outils : le modèle intégré les accepte."
+
 #. Title of a section of Settings: going from the preview to the text and back, as in TeXstudio
 msgctxt "goToSource"
 msgid "Go to the source"
@@ -2007,6 +2017,28 @@ msgstr "réflexion"
 msgctxt "sdPlain"
 msgid "no thinking"
 msgstr "sans réflexion"
+
+msgctxt "sdFiguresTag"
+msgid "drawings"
+msgstr "dessins"
+
+msgctxt "sdFiguresTitle"
+msgid "It cuts the page's drawings out and puts them into its text."
+msgstr "Il découpe les dessins de la page et les met dans son texte."
+
+msgctxt "sdFiguresN"
+msgid "cut out a drawing"
+msgid_plural "cut out {n} drawings"
+msgstr[0] "a découpé un dessin"
+msgstr[1] "a découpé {n} dessins"
+
+msgctxt "sdFiguresLabel"
+msgid "Let it cut out drawings"
+msgstr "Le laisser découper les dessins"
+
+msgctxt "sdFiguresHelp"
+msgid "It puts each figure, diagram or graph of the page into its text as a picture cut from the page, instead of describing it."
+msgstr "Il met chaque figure, schéma ou graphique de la page dans son texte comme une image découpée de la page, au lieu de le décrire."
 
 msgctxt "sdZoomTag"
 msgid "zoom"

@@ -3,6 +3,9 @@
 
 import { arabicInLatin, isArabicLang, markScripts } from "./scripts.ts";
 
+/** PROMPT's rule for drawings, when the model can't cut them out of the page. */
+const FIGURE_TEXT_RULE = String.raw`- Diagrams/figures: write \textbf{[FIGURE: short description]}.`;
+
 // Math first (docs/scope.md): the math rules lead; other handwriting (prose, notes, lists, tables) is read too.
 export const PROMPT = String.raw`Transcribe this handwritten page into LaTeX body content. It is usually mathematics, but it may also be prose, notes, lists or tables.
 Rules:
@@ -14,8 +17,65 @@ Rules:
 - Use \section*/\subsection* for headings, align* for multi-line computations, $...$ for inline math.
 - If a symbol or word is illegible, write \textbf{[??]} in its place. Never guess silently.
 - Crossed-out text: omit it.
-- Diagrams/figures: write \textbf{[FIGURE: short description]}.
+${FIGURE_TEXT_RULE}
 - Output ONLY the LaTeX body. No preamble, no \documentclass, no \begin{document}, no markdown fences, no comments to me.`;
+
+/** The rule for drawings when the model has the figure tool (src/model.ts FIGURE_TOOL). */
+const FIGURE_TOOL_RULE =
+  "- Drawings (figures, diagrams, graphs, sketches): before you write anything, call the figure tool once for " +
+  "each drawing on the page; each is then placed in the page where it is. Don't describe a drawing or draw it " +
+  "again.";
+
+/** Instructions for a model that cuts drawings out of the page: its rule in place of PROMPT's, or added. */
+export function withFigureTool(prompt: string): string {
+  return prompt.includes(FIGURE_TEXT_RULE)
+    ? prompt.replace(FIGURE_TEXT_RULE, FIGURE_TOOL_RULE)
+    : `${prompt.trimEnd()}\n${FIGURE_TOOL_RULE}`;
+}
+
+/** Where a page's drawings are kept, in its session's folder; its text names them from there. */
+export const FIGURES = "figures";
+
+/**
+ * A drawing cut out of the page, as its LaTeX places it: centred, as wide on the page as it was on the paper
+ * (`width`, a fraction of the line). One line, for the model to copy.
+ */
+export function figureLatex(name: string, width: number): string {
+  const w = Math.min(1, Math.max(0.2, Math.round(width * 100) / 100));
+  return `\\begin{center}\\includegraphics[width=${w}\\linewidth]{${FIGURES}/${name}.jpg}\\end{center}`;
+}
+
+/**
+ * A page's text with the drawings cut out of it placed (`line`: figureLatex's; `at`: where the drawing's middle is
+ * down the page, 0–1): each \\includegraphics the model wrote of its own (a file that isn't one of ours) is the
+ * next drawing, in order; the drawings left go between the paragraphs at their height on the page (the text is
+ * written top to bottom), above the paragraphs that start further down than they are.
+ */
+export function placeFigures(text: string, figures: { line: string; at: number }[]): string {
+  const left = [...figures];
+  let out = text.replace(/\\includegraphics(?:\[[^\]]*\])?\{([^}]*)\}/g, (whole, file: string) =>
+    file.startsWith(`${FIGURES}/`) || !left.length ? whole : left.shift()!.line,
+  );
+  if (!left.length) return out;
+  const blocks = out.trim().split(/\n\s*\n/);
+  const at = (i: number) => i / blocks.length; // where block i starts, down the page
+  const before = blocks.map(() => [] as string[]);
+  const after: string[] = [];
+  for (const f of [...left].sort((a, b) => a.at - b.at)) {
+    const i = blocks.findIndex((_, k) => at(k) >= f.at - 0.5 / blocks.length);
+    (i < 0 ? after : before[i]).push(f.line);
+  }
+  out = blocks
+    .flatMap((b, i) => [...before[i], b])
+    .concat(after)
+    .join("\n\n");
+  return out + "\n";
+}
+
+/** The drawings a page's text uses (LaTeX or Typst): their file names in FIGURES. */
+export function figureFiles(body: string): string[] {
+  return [...new Set([...body.matchAll(/\bfigures\/([A-Za-z0-9_-]+\.(?:jpg|png))/g)].map((m) => m[1]))];
+}
 
 /** What pages are written in: LaTeX, or Typst (src/typst.ts). */
 export type Format = "latex" | "typst";
@@ -62,6 +122,7 @@ export function familyFor(lang: string, mixed = false): Family {
 // Every package before the language setup: right-to-left languages load bidi, which must come last
 // (it fails after amsmath's "\leqno" and after the color package otherwise).
 const PACKAGES = String.raw`\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{graphicx}
 \usepackage[margin=2.5cm]{geometry}
 \usepackage{xcolor}
 \IfFileExists{tikz-cd.sty}{\usepackage{tikz-cd}}{}

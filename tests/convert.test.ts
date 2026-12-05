@@ -49,3 +49,13 @@ test("convert: coloured text keeps its colour", () => {
   expect(latexToTypst("Il est \\textcolor{red}{rouge} ici.")).toBe("Il est #text(fill: red)[rouge] ici.\n");
   expect(latexToTypst("\\textcolor{brown}{x}")).toBe('#text(fill: rgb("#bf8040"))[x]\n');
 });
+
+test("convert: a drawing cut out of the page is a centred image, as wide on the line", () => {
+  const latex = String.raw`Let $u$ be:
+\begin{center}\includegraphics[width=0.34\linewidth]{figures/page0001-x-1.png}\end{center}
+
+Then $v$.`;
+  expect(latexToTypst(latex)).toBe(
+    'Let $u$ be:\n\n#align(center, image("figures/page0001-x-1.png", width: 34%))\n\nThen $v$.\n',
+  );
+});

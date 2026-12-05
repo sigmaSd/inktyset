@@ -10,7 +10,7 @@ import { basename, join, relative } from "node:path";
 import { type ComponentId, install, type Progress, sizeOf, supported, verifyModelDir } from "./components.ts";
 import { checkHardware, type Hardware } from "./hardware.ts";
 import { Library } from "./library.ts";
-import { Model, type ModelKind } from "./model.ts";
+import { type Figuring, Model, type ModelKind } from "./model.ts";
 import { Phone } from "./phone.ts";
 import { pagesFolderIn } from "./folders.ts";
 import {
@@ -25,7 +25,17 @@ import {
   textTokens,
 } from "./chat.ts";
 import { isNoEdit, type PictureEdit, sanitizeEdit } from "./picture.ts";
-import { cleanLatex, type Format, langInfo, langPrompt, PROMPT } from "./pipeline.ts";
+import {
+  cleanLatex,
+  FIGURES,
+  figureLatex,
+  type Format,
+  langInfo,
+  langPrompt,
+  placeFigures,
+  PROMPT,
+  withFigureTool,
+} from "./pipeline.ts";
 import { Scanner } from "./scanner.ts";
 import { Showdown } from "./showdown.ts";
 import { isArabicLang } from "./scripts.ts";
@@ -48,6 +58,10 @@ import type { Translations } from "./po.ts";
 
 const MAX_SIDE = 1600; // the long side of what the model sees
 const BASE_SIDE = 3200; // the picture edits start from: sharper than what the model sees, for crops
+/** A drawing cut out of a page: its long side at most (sharp printed, without making the session heavy). */
+const FIGURE_SIDE = 1600;
+/** Room left around a drawing's box, in thousandths of the page each side. */
+const FIGURE_ROOM = 15;
 const CHAT_SIDE = 1024; // the scan and the preview in the page chat: enough to see, cheaper than reading size
 const CHAT_CONTEXT = 12288; // the engine's context (src/model.ts -c)
 const CHAT_ANSWER = 4096; // room for the answer (a whole page rewritten, and a few sentences)
@@ -95,6 +109,8 @@ export interface Settings {
   instructions?: string;
   /** The whole instructions, when the user changed them (empty: Inktyset's own, pipeline.ts PROMPT). */
   prompt?: string;
+  /** The model cuts each drawing out of the page and places it in the text (src/model.ts FIGURE_TOOL). */
+  figures?: boolean;
   /** What reads the pages (src/model.ts): the built-in model, other model files, a local server, or llamatop. */
   modelKind?: ModelKind;
   modelFile?: string;
@@ -113,6 +129,15 @@ export interface Settings {
 
 /** Where the sessions other than the first are, in the pages folder: one folder each. */
 const SESSIONS = "sessions";
+
+/** Two boxes (0–1000) of mostly the same part of the page: over half of the smaller one is in both. */
+export function sameDrawing(a: number[], b: number[]): boolean {
+  const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]),
+    h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  if (w <= 0 || h <= 0) return false;
+  const area = (r: number[]) => (r[2] - r[0]) * (r[3] - r[1]);
+  return w * h > 0.5 * Math.min(area(a), area(b));
+}
 
 /** A session's name: one line, not too long. */
 export function sessionName(raw: string): string {
@@ -262,9 +287,13 @@ export class Core {
     return join(this.#userData, "settings.json");
   }
 
-  /** The instructions a page is read with now: Inktyset's (or the user's own), the writing language, the user's notes. */
-  readingPrompt(): string {
-    return (this.settings.prompt?.trim() || PROMPT) + this.promptAddition();
+  /**
+   * The instructions a page is read with now: Inktyset's (or the user's own), the writing language, the user's
+   * notes; with `figures`, the rule for a model that cuts drawings out of the page (Settings).
+   */
+  readingPrompt(figures = !!this.settings.figures): string {
+    const p = (this.settings.prompt?.trim() || PROMPT) + this.promptAddition();
+    return figures ? withFigureTool(p) : p;
   }
 
   /** What follows the instructions, from the user's settings: the writing language's rule, then their notes. */
@@ -749,7 +778,10 @@ export class Core {
       ok = false,
       err = "";
     try {
-      const r = typst ? await this.typst.compile(dir, body, lang) : await this.tex.compile(dir, body, lang);
+      const figures = join(lib.dir, FIGURES);
+      const r = typst
+        ? await this.typst.compile(dir, body, lang, figures)
+        : await this.tex.compile(dir, body, lang, figures);
       ok = r.ok;
       err = r.err;
       if (r.pdf) {
@@ -797,10 +829,11 @@ export class Core {
       const format = lib.settings.format;
       // always LaTeX: the model reads it far better than Typst, which is converted from it (src/convert.ts)
       const prompt = this.readingPrompt();
-      const { text, finish } = await this.model.read(jpeg, prompt, abort.signal);
+      const figure = this.settings.figures ? this.figuring(lib, id) : undefined;
+      const { text, finish } = await this.model.read(jpeg, prompt, abort.signal, [], undefined, { figure });
       const p = lib.get(id);
       if (!p || (!trial && p.status !== "working")) return; // removed or stopped while it was read
-      const body = cleanLatex(text);
+      const body = figure ? await figure.place(cleanLatex(text)) : cleanLatex(text);
       // every reading is a version (versions/<id>/vN.tex); the text it replaces stays in its own
       await lib.ensureVersions(p);
       const vid = lib.nextVersion(p);
@@ -888,7 +921,7 @@ export class Core {
   }
 
   /**
-   * A part of the page's picture, for a model that looks closer (Model.chat's zoom): `box` is [x1, y1, x2, y2],
+   * A part of the page's picture, for a model that looks closer (Model's zoom): `box` is [x1, y1, x2, y2],
    * 0–1000 across and down the picture the model was shown (the page as edited), at least a tenth of it each way.
    * Cut from the base picture (sharper: the file as it was added, long side BASE_SIDE), at its own detail, long
    * side at most MAX_SIDE.
@@ -904,6 +937,70 @@ export class Core {
     };
     const [l, rt] = span(x1, x2),
       [t, b] = span(y1, y2);
+    const { at, edit } = await this.#part(lib, id, [l, t, rt, b]);
+    return { jpeg: await this.renderer.edited(at, edit, MAX_SIDE), box: [l, t, rt, b] };
+  }
+
+  /**
+   * A drawing the model cut out of the page (Model's figure), saved in the session's FIGURES folder as
+   * `<name>.jpg`: `box` as zoomPart's, with a little room around it (a model's box tends to graze the drawing's
+   * edges), at least 3% of the page each way. Cut from the base picture, long side at most FIGURE_SIDE, as it is
+   * in the photo (made whiter, its light shading went with the paper: tried, 2026-12-05). Its width on the page,
+   * for its width in the text.
+   */
+  async figurePart(lib: Library, id: string, box: number[], name: string) {
+    const [x1, y1, x2, y2] = box.map((v) => Math.max(0, Math.min(1000, Math.round(Number(v) || 0))));
+    const span = (a: number, b: number) => {
+      const lo = Math.max(0, Math.min(a, b) - FIGURE_ROOM),
+        hi = Math.min(1000, Math.max(a, b) + FIGURE_ROOM);
+      if (hi - lo >= 30) return [lo, hi];
+      const from = Math.round(Math.max(0, Math.min(970, (lo + hi) / 2 - 15)));
+      return [from, from + 30];
+    };
+    const [l, rt] = span(x1, x2),
+      [t, b] = span(y1, y2);
+    const { at, edit } = await this.#part(lib, id, [l, t, rt, b]);
+    const jpeg = await this.renderer.edited(at, edit, FIGURE_SIDE);
+    await mkdir(join(lib.dir, FIGURES), { recursive: true });
+    await writeFile(join(lib.dir, FIGURES, `${name}.jpg`), jpeg);
+    return { jpeg, box: [l, t, rt, b], width: (rt - l) / 1000 };
+  }
+
+  /**
+   * The model's figure tool for one reading of a page (Model's Figuring): drawing n is saved as
+   * `<page>-<reading>-<n>` (the reading: when it started). `place`, once the reading is written: the drawings put
+   * in its text (pipeline.ts placeFigures), each once: a drawing cut again with a better box (mostly the same part
+   * of the page) is the later one, the earlier one deleted.
+   */
+  figuring(
+    lib: Library,
+    id: string,
+    onFigure?: (box: number[], n: number) => void,
+  ): Figuring & { place(text: string): Promise<string> } {
+    const reading = Date.now().toString(36);
+    const cuts: { name: string; box: number[]; width: number }[] = [];
+    return {
+      cut: async (box, n) => {
+        const name = `${id}-${reading}-${n}`;
+        const f = await this.figurePart(lib, id, box, name);
+        cuts.push({ name, box: f.box, width: f.width });
+        return { jpeg: f.jpeg, box: f.box };
+      },
+      onFigure,
+      place: async (text) => {
+        const kept = cuts.filter((c, i) => !cuts.slice(i + 1).some((later) => sameDrawing(c.box, later.box)));
+        for (const c of cuts)
+          if (!kept.includes(c)) await rm(join(lib.dir, FIGURES, `${c.name}.jpg`), { force: true });
+        return placeFigures(
+          text,
+          kept.map((c) => ({ line: figureLatex(c.name, c.width), at: (c.box[1] + c.box[3]) / 2000 })),
+        );
+      },
+    };
+  }
+
+  /** The base picture, as the renderer asks for it, and the edit that cuts `[l, t, r, b]` (0–1000) out of it. */
+  async #part(lib: Library, id: string, [l, t, rt, b]: number[]) {
     const { base, edit } = await this.picture(id, lib);
     const c = edit.crop ?? { x: 0, y: 0, w: 1, h: 1 };
     const crop = {
@@ -912,8 +1009,7 @@ export class Core {
       w: ((rt - l) / 1000) * c.w,
       h: ((b - t) / 1000) * c.h,
     };
-    const jpeg = await this.renderer.edited(this.#at(join(lib.dir, base)), { ...edit, crop }, MAX_SIDE);
-    return { jpeg, box: [l, t, rt, b] };
+    return { at: this.#at(join(lib.dir, base)), edit: { ...edit, crop } };
   }
 
   /**
@@ -1278,8 +1374,8 @@ export class Core {
       const lang = lib.settings.language;
       const r =
         (page.format ?? "latex") === "typst"
-          ? await this.typst.compile(dir, body, lang)
-          : await this.tex.compile(dir, body, lang);
+          ? await this.typst.compile(dir, body, lang, join(lib.dir, FIGURES))
+          : await this.tex.compile(dir, body, lang, join(lib.dir, FIGURES));
       ok = r.ok;
       err = r.err;
       if (r.pdf) {

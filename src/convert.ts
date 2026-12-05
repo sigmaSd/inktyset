@@ -215,10 +215,18 @@ export function latexToTypst(body: string): string {
         continue;
       }
     }
+    // a drawing cut out of the page (pipeline.ts figureLatex): its width a fraction of the line, as a percentage
+    if ((m = /^\\includegraphics(?:\[([^\]]*)\])?\{([^}]+)\}/.exec(rest()))) {
+      const w = /width\s*=\s*([\d.]+)\s*\\(?:line|text)width/.exec(m[1] ?? "");
+      const width = w ? `, width: ${Math.round(Number(w[1]) * 100)}%` : "";
+      out += `\n\n#align(center, image(${JSON.stringify(m[2])}${width}))\n\n`;
+      i += m[0].length;
+      continue;
+    }
     // up to the next structure: ordinary text with inline math
     const next = rest()
       .slice(1)
-      .search(/\$\$|\\\[|\\begin\{|\\end\{|\\item\b|\\(?:sub)*section\b/);
+      .search(/\$\$|\\\[|\\begin\{|\\end\{|\\item\b|\\(?:sub)*section\b|\\includegraphics\b/);
     const end = next < 0 ? body.length : i + 1 + next;
     out += convertInline(body.slice(i, end));
     i = end;

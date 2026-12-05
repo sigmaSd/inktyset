@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import type { ComponentId } from "./components.ts";
 import { bundled, sizeOf, supported } from "./components.ts";
 import { currentLang, msg, nativeName } from "./i18n.ts";
@@ -18,7 +18,8 @@ import * as llamatop from "./llamatop.ts";
 import { checkLocalUrl } from "./local.ts";
 import type { Page } from "./library.ts";
 import { latexToTypst } from "./convert.ts";
-import { allBodies, fullDocument, LANGS } from "./pipeline.ts";
+import { allBodies, FIGURES, fullDocument, LANGS } from "./pipeline.ts";
+import { copyFigures } from "./tex.ts";
 import { typstBodies, typstDocument } from "./typst.ts";
 
 const TYPES: Record<string, string> = {
@@ -107,6 +108,7 @@ export async function serve(core: Core, uiDir: string): Promise<Served> {
         defaultPrompt: DEFAULT_PROMPT,
         prompt: core.settings.prompt ?? "",
         instructions: core.settings.instructions ?? "",
+        figures: !!core.settings.figures,
         added: core.promptAddition().trim(), // shown as it is sent, after the instructions
       },
       phone: core.phone.state,
@@ -233,6 +235,7 @@ export async function serve(core: Core, uiDir: string): Promise<Served> {
       const machine: Record<string, unknown> = {};
       if (body.phone !== undefined) machine.phone = Boolean(body.phone);
       if (body.goToSource !== undefined) machine.goToSource = Boolean(body.goToSource);
+      if (body.figures !== undefined) machine.figures = Boolean(body.figures);
       if (body.tex !== undefined) {
         if (!["auto", "system", "builtin"].includes(String(body.tex))) throw new Error("unknown LaTeX mode");
         machine.tex = String(body.tex);
@@ -325,6 +328,7 @@ export async function serve(core: Core, uiDir: string): Promise<Served> {
         apiKey: str("apiKey"),
         think: body.think === true,
         zoom: body.zoom === true,
+        figures: body.figures === true,
         prompt: str("prompt"), // none: Settings' instructions
         examples: Number(body.examples) || 0,
       } as const;
@@ -387,6 +391,8 @@ export async function serve(core: Core, uiDir: string): Promise<Served> {
         ? typstDocument(bodies, lib.settings.language)
         : fullDocument(bodies, lib.settings.language);
       const saved = await core.shell.saveFile(typst ? "inktyset.typ" : "inktyset.tex", text);
+      // the drawings the pages use, in a folder beside it, where its text finds them
+      if (saved) await copyFigures(bodies.join("\n"), join(lib.dir, FIGURES), dirname(saved));
       return { path: saved };
     }
     if (path === "/api/session/new") return { id: await core.newSession(String(body.name ?? "")) };

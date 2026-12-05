@@ -584,6 +584,8 @@ function readingHtml() {
   const anyDone = S.pages.some((p) => p.status === "done");
   return `<section class="set">
     <h3>${t("readingInstructions")}</h3>
+    <label class="choice"><input type="checkbox" id="setFigures" ${rd.figures ? "checked" : ""}>
+      <span><b>${t("figuresSetting")}</b><small>${t("figuresHelp")}</small></span></label>
     <div class="field">
       <div class="field-row"><label for="setNotes">${t("yourNotes")}</label>${expandBtn("setNotes")}</div>
       <small>${esc(t("yourNotesHelp"))}</small>
@@ -736,6 +738,7 @@ $("#settingsDialog").addEventListener("change", async (e) => {
       await findRuns();
     } else if (e.target.id === "setPhone") await api("/api/settings", { phone: e.target.checked });
     else if (e.target.id === "setGoToSource") await api("/api/settings", { goToSource: e.target.checked });
+    else if (e.target.id === "setFigures") await api("/api/settings", { figures: e.target.checked });
     else if (e.target.id === "setUi") await api("/api/settings", { ui: e.target.value });
     else if (e.target.id === "setServer") {
       await api("/api/settings", { serverPath: e.target.value });

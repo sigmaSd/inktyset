@@ -260,3 +260,167 @@ test("a model whose context has no room for another part is told to write with w
     srv.close();
   }
 });
+
+/**
+ * A model server that answers each round as scripted (llama-server's stream): some text, then the tools it calls,
+ * each with its arguments in one piece.
+ */
+async function scriptedServer(rounds: { text?: string; calls?: { name: string; box: number[] }[] }[]) {
+  const asked: {
+    tools?: { function: { name: string } }[];
+    messages: { role: string; content: unknown }[];
+  }[] = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      if (!req.url?.endsWith("/chat/completions")) return res.end(JSON.stringify({ data: [{ id: "m" }] }));
+      const ask = JSON.parse(body);
+      const round = rounds[asked.length] ?? { text: "" };
+      asked.push(ask);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const send = (o: unknown) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+      if (round.text) send({ choices: [{ delta: { content: round.text } }] });
+      const calls = round.calls ?? [];
+      calls.forEach((c, index) =>
+        send({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index,
+                    id: `c${asked.length}-${index}`,
+                    type: "function",
+                    function: { name: c.name, arguments: JSON.stringify({ box: c.box }) },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      );
+      send({ choices: [{ delta: {}, finish_reason: calls.length ? "tool_calls" : "stop" }] });
+      send({ choices: [], usage: { prompt_tokens: 100, completion_tokens: 5 } });
+      res.end("data: [DONE]\n\n");
+    });
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  return {
+    url: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+    asked,
+    close: () => server.close(),
+  };
+}
+
+/** A figure tool that keeps what it was asked to cut. */
+function fakeFiguring() {
+  const cuts: { box: number[]; n: number }[] = [];
+  return {
+    cuts,
+    figure: {
+      cut: async (box: number[], n: number) => (cuts.push({ box, n }), { jpeg: Buffer.from("jpeg"), box }),
+    },
+  };
+}
+
+test("the model cuts each drawing out first, is shown each, then writes the page", async () => {
+  const srv = await scriptedServer([
+    {
+      calls: [
+        { name: "figure", box: [500, 10, 900, 130] },
+        { name: "figure", box: [0, 500, 500, 600] },
+      ],
+    },
+    { calls: [{ name: "figure", box: [480, 10, 920, 140] }] }, // a better box for the first
+    { text: "Before\n\nAfter" },
+  ]);
+  try {
+    const model = new Model(scratch("model-figure"), () => {});
+    model.config = { kind: "server", url: srv.url };
+    const f = fakeFiguring();
+    const seen: Delta[] = [];
+    const r = await model.read(
+      Buffer.from("page"),
+      "read it",
+      new AbortController().signal,
+      [],
+      (d) => seen.push({ ...d }),
+      { figure: f.figure },
+    );
+    expect(f.cuts).toEqual([
+      { box: [500, 10, 900, 130], n: 1 },
+      { box: [0, 500, 500, 600], n: 2 },
+      { box: [480, 10, 920, 140], n: 3 },
+    ]);
+    expect(r.text).toBe("Before\n\nAfter"); // (placed by the app: pipeline.ts placeFigures)
+    expect(seen.at(-1)?.text).toBe(r.text);
+    expect(srv.asked[0].tools?.map((t) => t.function.name)).toEqual(["figure"]);
+    // each call is answered: the drawing as it will look
+    const answers = srv.asked[1].messages.filter((m) => m.role === "tool");
+    expect(answers).toHaveLength(2);
+    expect(answers[1]).toMatchObject({
+      content: [
+        { type: "text", text: expect.stringContaining("Drawing 2 [0, 500, 500, 600]") },
+        {
+          type: "image_url",
+          image_url: { url: `data:image/jpeg;base64,${Buffer.from("jpeg").toString("base64")}` },
+        },
+      ],
+    });
+  } finally {
+    srv.close();
+  }
+});
+
+test("a tool that wasn't offered is refused, and the model goes on", async () => {
+  const srv = await scriptedServer([{ calls: [{ name: "zoom", box: [0, 0, 100, 100] }] }, { text: "Three" }]);
+  try {
+    const model = new Model(scratch("model-figures"), () => {});
+    model.config = { kind: "server", url: srv.url };
+    const f = fakeFiguring();
+    const r = await model.read(Buffer.from("page"), "read it", new AbortController().signal, [], () => {}, {
+      figure: f.figure,
+    });
+    expect(f.cuts).toEqual([]);
+    expect(r.text).toBe("Three");
+    expect(srv.asked[1].messages.at(-1)).toMatchObject({
+      role: "tool",
+      content: expect.stringContaining("no tool called"),
+    });
+  } finally {
+    srv.close();
+  }
+});
+
+test("a page read without tools is asked without them, in one round", async () => {
+  const srv = await scriptedServer([{ text: "$x$" }]);
+  try {
+    const model = new Model(scratch("model-no-tools"), () => {});
+    model.config = { kind: "server", url: srv.url };
+    const r = await model.read(Buffer.from("page"), "read it", new AbortController().signal);
+    expect(r.text).toBe("$x$");
+    expect(srv.asked).toHaveLength(1);
+    expect(srv.asked[0].tools).toBeUndefined();
+  } finally {
+    srv.close();
+  }
+});
+
+test("a model that keeps calling tools is stopped after 16 and told to write the page", async () => {
+  const again = { calls: [{ name: "figure", box: [0, 0, 500, 100] }] };
+  const srv = await scriptedServer([...Array(17).fill(again), { text: "done" }]);
+  try {
+    const model = new Model(scratch("model-figure-loop"), () => {});
+    model.config = { kind: "server", url: srv.url };
+    const f = fakeFiguring();
+    const r = await model.read(Buffer.from("page"), "read it", new AbortController().signal, [], () => {}, {
+      figure: f.figure,
+    });
+    expect(f.cuts).toHaveLength(16);
+    expect(srv.asked[17].messages.at(-1)).toMatchObject({ content: expect.stringContaining("no more room") });
+    expect(r.text).toBe("done");
+  } finally {
+    srv.close();
+  }
+});

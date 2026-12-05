@@ -128,6 +128,9 @@ export const UI_SOURCE = {
     "Downloaded when first needed ({size}); then it fetches the LaTeX packages a page uses, once.",
   usingInstalledTypst: "Using the installed Typst: {d}",
   typstHelp: "For Typst output; downloaded when first needed ({size}).",
+  figuresSetting: "Cut drawings out of the page",
+  figuresHelp:
+    "The model puts each figure, diagram or graph into the text as a picture cut from the page, instead of describing it. The model must take tools: the built-in one does.",
   goToSource: "Go to the source",
   goToSourceSetting: "Ctrl+click between the preview and the text",
   goToSourceHelp:
@@ -469,6 +472,12 @@ export const UI_SOURCE = {
   sdClosest: "closest",
   sdThinking: "thinking",
   sdPlain: "no thinking",
+  sdFiguresTag: "drawings",
+  sdFiguresTitle: "It cuts the page's drawings out and puts them into its text.",
+  sdFiguresN: { one: "cut out a drawing", other: "cut out {n} drawings" },
+  sdFiguresLabel: "Let it cut out drawings",
+  sdFiguresHelp:
+    "It puts each figure, diagram or graph of the page into its text as a picture cut from the page, instead of describing it.",
   sdZoomTag: "zoom",
   sdZoomTitle: "While it thinks, it may look closer at parts of the page, as often as it likes.",
   sdZoomsN: { one: "looked closer once", other: "looked closer {n} times" },
@@ -610,6 +619,9 @@ export const UI_NOTES: Partial<Record<keyof typeof UI_SOURCE, string>> = {
   hintSyncClick:
     "Keyboard help: Ctrl+click goes from a spot of the preview to its line in the text, and from a line to the preview",
   syncTitle: "Tooltip of the preview. Ctrl is the key, as printed on keyboards; as in TeXstudio",
+  figuresSetting:
+    "A setting: while it reads a page, the model cuts its drawings out of the photo and puts them in the text",
+  figuresHelp: "Tools: things a model can do while it answers (look closer, cut out a drawing)",
   goToSource: "Title of a section of Settings: going from the preview to the text and back, as in TeXstudio",
   goToSourceHelp: "Ctrl and Alt are keys, as printed on keyboards",
   resizeTitle:

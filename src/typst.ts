@@ -8,6 +8,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { bundled, install, programPath, supported } from "./components.ts";
 import { theoremNames } from "./pipeline.ts";
+import { copyFigures } from "./tex.ts";
 import { run, which } from "./run.ts";
 import { msg } from "./i18n.ts";
 import { type Anchor, MARK_DEF, MARK_LABEL, typstAnchors, typstMarked } from "./sync.ts";
@@ -173,9 +174,11 @@ export class Typst {
     return null;
   }
 
-  async compile(dir: string, body: string, lang: string) {
+  /** `figures`: the session's folder of drawings, which the page's text may use. */
+  async compile(dir: string, body: string, lang: string, figures?: string) {
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
+    await copyFigures(body, figures, dir);
     const program = await this.#ensure();
     this.using = program;
     await writeFile(join(dir, "doc.typ"), typstPage(body, lang));

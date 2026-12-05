@@ -719,6 +719,16 @@ msgctxt "typstHelp"
 msgid "For Typst output; downloaded when first needed ({size})."
 msgstr "لإخراج Typst؛ يُنزَّل عند أول حاجة إليه ({size})."
 
+#. A setting: while it reads a page, the model cuts its drawings out of the photo and puts them in the text
+msgctxt "figuresSetting"
+msgid "Cut drawings out of the page"
+msgstr "قص الرسوم من الصفحة"
+
+#. Tools: things a model can do while it answers (look closer, cut out a drawing)
+msgctxt "figuresHelp"
+msgid "The model puts each figure, diagram or graph into the text as a picture cut from the page, instead of describing it. The model must take tools: the built-in one does."
+msgstr "يضع النموذج كل شكل أو مخطط أو رسم بياني في النص كصورة مقصوصة من الصفحة، بدلًا من وصفه. يجب أن يدعم النموذج الأدوات: النموذج المدمج يدعمها."
+
 #. Title of a section of Settings: going from the preview to the text and back, as in TeXstudio
 msgctxt "goToSource"
 msgid "Go to the source"
@@ -2099,6 +2109,32 @@ msgstr "بتفكير"
 msgctxt "sdPlain"
 msgid "no thinking"
 msgstr "دون تفكير"
+
+msgctxt "sdFiguresTag"
+msgid "drawings"
+msgstr "رسوم"
+
+msgctxt "sdFiguresTitle"
+msgid "It cuts the page's drawings out and puts them into its text."
+msgstr "يقص رسوم الصفحة ويضعها في نصه."
+
+msgctxt "sdFiguresN"
+msgid "cut out a drawing"
+msgid_plural "cut out {n} drawings"
+msgstr[0] "لم يقص أي رسم"
+msgstr[1] "قص رسمًا واحدًا"
+msgstr[2] "قص رسمين"
+msgstr[3] "قص {n} رسوم"
+msgstr[4] "قص {n} رسمًا"
+msgstr[5] "قص {n} رسم"
+
+msgctxt "sdFiguresLabel"
+msgid "Let it cut out drawings"
+msgstr "اتركه يقص الرسوم"
+
+msgctxt "sdFiguresHelp"
+msgid "It puts each figure, diagram or graph of the page into its text as a picture cut from the page, instead of describing it."
+msgstr "يضع كل شكل أو مخطط أو رسم بياني من الصفحة في نصه كصورة مقصوصة من الصفحة، بدلًا من وصفه."
 
 msgctxt "sdZoomTag"
 msgid "zoom"

@@ -25,6 +25,8 @@ interface Reading {
   empty: boolean;
   /** The parts it looked closer at ([x1, y1, x2, y2], 0–1000 of the page's picture). */
   zooms?: number[][];
+  /** The drawings it cut out of the page (as zooms). */
+  figures?: number[][];
   outdated: boolean;
   /** How far what it read is from the user's text, the layout aside (null: the page isn't checked). */
   score: number | null;
@@ -47,6 +49,8 @@ interface Contender {
   think: boolean;
   /** While it thinks, it may look closer at parts of the page. */
   zoom: boolean;
+  /** It cuts the page's drawings out and places them in its text. */
+  figures: boolean;
   file: string;
   app: boolean;
   /** Its own instructions (null: Settings'). */
@@ -88,6 +92,8 @@ interface Live {
   firstAt: number | null;
   /** The parts it looked closer at so far. */
   zooms?: number[][];
+  /** The drawings it cut out so far. */
+  figures?: number[][];
   thinking?: string;
   text?: string;
 }
@@ -151,6 +157,7 @@ const liveCounts = (l: Live) => {
     l.thinkTokens ? t("sdThoughtN", { n: l.thinkTokens }) : "",
     l.textTokens ? t("sdWrittenN", { n: l.textTokens }) : "",
     l.zooms?.length ? t("sdZoomsN", { n: l.zooms.length }) : "",
+    l.figures?.length ? t("sdFiguresN", { n: l.figures.length }) : "",
     n > 1 && secs > 1 ? t("sdSpeed", { n: Math.round(n / secs) }) : "",
   ].filter(Boolean);
 };
@@ -330,6 +337,7 @@ function draw() {
       <div class="sd-tags">
         <span class="tag${c.think ? " think" : ""}">${t(c.think ? "sdThinking" : "sdPlain")}</span>
         ${c.zoom ? `<span class="tag zoom" title="${esc(t("sdZoomTitle"))}">${t("sdZoomTag")}</span>` : ""}
+        ${c.figures ? `<span class="tag zoom" title="${esc(t("sdFiguresTitle"))}">${t("sdFiguresTag")}</span>` : ""}
         ${c.prompt ? `<span class="tag own" title="${esc(c.prompt.slice(0, 600))}">${t("sdOwnPrompt")}</span>` : ""}
         ${usable(c) ? `<span class="tag examples">${t("sdExamplesTag", { n: usable(c) })}</span>` : ""}
         ${c.mtp ? `<span class="tag mtp" title="${esc(t("sdMtpTitle"))}">${t("sdMtp")}</span>` : ""}
@@ -569,6 +577,7 @@ async function drawCell() {
           : "",
       typeof r.tps === "number" ? tps(r.tps) : "",
       r.zooms ? t("sdZoomsN", { n: r.zooms.length }) : "",
+      r.figures ? t("sdFiguresN", { n: r.figures.length }) : "",
       r.examples?.length
         ? t("sdShownPages", { pages: r.examples.map((id) => t("pageN", { n: pageNumber(id) })).join(", ") })
         : "",
@@ -783,6 +792,7 @@ function openAdd(c?: Contender) {
     runChosen = c.kind === "llamatop" ? c.model : "";
     $<HTMLInputElement>("#sdThink").checked = c.think;
     $<HTMLInputElement>("#sdZoom").checked = c.zoom;
+    $<HTMLInputElement>("#sdFigures").checked = c.figures;
     $<HTMLInputElement>("#sdExamples").value = String(c.examples);
     $<HTMLInputElement>(
       `#sdAddForm input[name="sdPrompt"][value="${c.prompt ? "own" : "settings"}"]`,
@@ -811,6 +821,7 @@ function formColumn() {
     apiKey: val("#sdKey"),
     think: $<HTMLInputElement>("#sdThink").checked,
     zoom: $<HTMLInputElement>("#sdThink").checked && $<HTMLInputElement>("#sdZoom").checked,
+    figures: $<HTMLInputElement>("#sdFigures").checked,
     examples: Number($<HTMLInputElement>("#sdExamples").value),
   };
 }

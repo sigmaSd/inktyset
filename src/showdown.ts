@@ -31,7 +31,7 @@ import {
   pageMessages,
   type Zooming,
 } from "./model.ts";
-import { cleanLatex, langPrompt } from "./pipeline.ts";
+import { cleanLatex, langPrompt, withFigureTool } from "./pipeline.ts";
 import { scorePage } from "./score.ts";
 
 export interface Contender {
@@ -48,6 +48,8 @@ export interface Contender {
   think: boolean;
   /** While it thinks, it may look closer at parts of the page, as often as it likes (Model.chat's zoom). */
   zoom?: boolean;
+  /** It cuts the page's drawings out and places them in its text (Model's figure tool). */
+  figures?: boolean;
   /**
    * Its own instructions, all of them (Core.instructionsText: Inktyset's or the user's, and their notes); the
    * writing language's rule is added as always. None: the ones in Settings, as the app reads.
@@ -80,6 +82,8 @@ export interface Reading {
   examples?: string[];
   /** The parts of the page it looked closer at ([x1, y1, x2, y2], 0–1000), in order. */
   zooms?: number[][];
+  /** The drawings it cut out of the page ([x1, y1, x2, y2], 0–1000), in order (a better box again: each). */
+  figures?: number[][];
   pic: number;
   ok: boolean | null;
   err: string;
@@ -113,6 +117,8 @@ export interface Live {
   firstAt: number | null;
   /** The parts it looked closer at so far. */
   zooms: number[][];
+  /** The drawings it cut out so far. */
+  figures: number[][];
 }
 
 interface Job {
@@ -149,6 +155,7 @@ const sameCombo = (a: Omit<Contender, "id">, b: Omit<Contender, "id">) =>
   sameModel(a, b) &&
   a.think === b.think &&
   !!a.zoom === !!b.zoom &&
+  !!a.figures === !!b.figures &&
   (a.prompt ?? null) === (b.prompt ?? null) &&
   (a.examples ?? 0) === (b.examples ?? 0);
 
@@ -162,7 +169,8 @@ export const comboKey = (c: Omit<Contender, "id">) =>
       // none: the key from before examples existed, so the readings made then stay current (a column's engine
       // options, gone since, were "|<options>" after it: those readings are outdated)
       (c.examples ? `|${c.examples}` : "") +
-      (c.zoom ? "|zoom" : ""), // (none: the key from before zooms existed)
+      (c.zoom ? "|zoom" : "") + // (none: the key from before zooms existed)
+      (c.figures ? "|figures" : ""),
   );
 
 /** Room for thinking: the instructions, the picture, a long thinking and the page. */
@@ -260,6 +268,7 @@ export class Showdown {
       ...(c.kind === "llamatop" ? { name: c.name!.trim() } : {}),
       think: !!c.think,
       ...(c.think && c.zoom ? { zoom: true } : {}), // a closer look is taken while it thinks
+      ...(c.figures ? { figures: true } : {}),
       ...(prompt ? { prompt } : {}),
       ...(examples ? { examples } : {}),
     };
@@ -334,7 +343,10 @@ export class Showdown {
 
   /** The instructions a column reads with: its own (and the writing language's rule), or the app's. */
   promptFor(c: Contender): string {
-    return c.prompt ? c.prompt + langPrompt(this.#core.lib.settings.language) : this.#core.readingPrompt();
+    const p = c.prompt
+      ? c.prompt + langPrompt(this.#core.lib.settings.language)
+      : this.#core.readingPrompt(false);
+    return c.figures ? withFigureTool(p) : p;
   }
 
   /** Has this reading been made with what the column says now, from the picture the page has now? */
@@ -469,6 +481,7 @@ export class Showdown {
         name: contenderName(c),
         think: c.think,
         zoom: !!c.zoom,
+        figures: !!c.figures,
         file: c.modelFile ?? c.url ?? "",
         // the app reads without thinking, with Settings' instructions
         app: !c.think && !c.prompt && sameModel(c, { ...app, think: false }),
@@ -695,6 +708,7 @@ export class Showdown {
         textTokens: 0,
         firstAt: null,
         zooms: [],
+        figures: [],
       };
       this.#live = live;
       this.#core.changed();
@@ -715,6 +729,12 @@ export class Showdown {
         promptTokens: number | null,
         promptSecs: number | null,
         inTokens: number | null;
+      const figure = c.figures
+        ? this.#core.figuring(lib, p.id, (box) => {
+            live.figures.push(box);
+            this.#core.changed();
+          })
+        : undefined;
       if (c.think) {
         // streamed (a long thinking outlasts a plain request's wait), at Qwen's settings for thinking; no limit on
         // what it writes but the context's (#pickThinkCtx): it stops when done, when the context is full, or at Stop
@@ -729,7 +749,7 @@ export class Showdown {
           : undefined;
         const r = await this.engine.chat(
           pageMessages(jpeg, prompt, examples),
-          { think: true, onDelta, zoom },
+          { think: true, onDelta, zoom, figure },
           abort.signal,
         );
         ({ text: raw, thinking, finish, tokens, tps, promptTokens, promptSecs, inTokens } = r);
@@ -743,9 +763,9 @@ export class Showdown {
           promptTokens,
           promptSecs,
           inTokens,
-        } = await this.engine.read(jpeg, prompt, abort.signal, examples, onDelta));
+        } = await this.engine.read(jpeg, prompt, abort.signal, examples, onDelta, { figure }));
       const secs = (Date.now() - t0) / 1000;
-      const text = cleanLatex(raw);
+      const text = figure ? await figure.place(cleanLatex(raw)) : cleanLatex(raw);
       const dir = this.#dir(lib, c.id);
       await mkdir(dir, { recursive: true });
       const textFile = join(dir, `${p.id}.tex`);
@@ -778,6 +798,7 @@ export class Showdown {
         combo: comboKey(c),
         ...(exampleIds.length ? { examples: exampleIds } : {}),
         ...(c.zoom ? { zooms: live.zooms } : {}),
+        ...(c.figures ? { figures: live.figures } : {}),
         pic: p.pic ?? 0,
         ok: shown.ok,
         err: shown.err,

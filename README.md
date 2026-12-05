@@ -67,6 +67,11 @@ by HumynLabs (CC BY 4.0). The readings are the [benchmark](bench/README.md)'s.</
   stays in its own language and direction.
 - **Every reading kept:** reading a page again makes a new version; your corrections stay in the old one.
   Compare two versions side by side (both previews, and the words that differ), and keep the one you prefer.
+- **Drawings kept as drawn** (Settings → Reading instructions, off by default): the model finds each figure,
+  diagram or graph on the page, and it goes into the text as a picture cut from the photo, as it is, as wide
+  as on the paper, at its place on the page (LaTeX `\includegraphics`, Typst `image`). Saving
+  one file puts the drawings in a `figures` folder beside it. The model must take tools: the built-in one does.
+  In Compare models, *Let it cut out drawings* tries it on a column.
 - **Your instructions:** tell the model about your handwriting or notation ("I write ℝ as \\R"), or edit
   all of its instructions. *Try on some pages* reads a few pages again with them, as versions to compare.
 - **Any model, on your machines:** the built-in Qwen3.5 9B, any vision model llama.cpp runs (a `.gguf` and

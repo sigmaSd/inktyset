@@ -387,6 +387,8 @@ export class Model {
    * Read one page image (JPEG bytes); `examples`: pages read before, with their text, shown to it first. Streamed:
    * `onDelta` gets the text (and any thinking) so far as it comes; and a long request (examples: minutes before the
    * first word) isn't cut off by fetch's wait for an answer to start (5 minutes).
+   *
+   * `tools`: what the model may do while it reads (Tools: look closer, cut a drawing out of the page).
    */
   async read(
     jpeg: Buffer,
@@ -394,61 +396,63 @@ export class Model {
     signal: AbortSignal,
     examples: Example[] = [],
     onDelta: (d: Delta) => void = () => {},
+    tools: Tools = {},
   ) {
     const url = await this.ensure();
     const server = this.kind === "server";
     if (server) await checkLocalUrl(this.config.url ?? ""); // still on the user's network
-    const messages = pageMessages(jpeg, prompt, examples);
+    const asked = pageMessages(jpeg, prompt, examples);
+    const offered = toolList(tools);
     // another program's server: only the standard fields (some refuse the others)
-    const body = server
-      ? {
-          ...(this.config.name ? { model: this.config.name } : {}),
-          messages,
-          stream: true,
-          temperature: 0,
-          max_tokens: 4096,
-        }
-      : {
-          ...(this.kind === "llamatop" ? { model: this.config.name } : {}), // the run, for llamatop's gateway
-          messages,
-          stream: true,
-          stream_options: { include_usage: true }, // how much it read and wrote, in the last event
-          temperature: 0,
-          top_k: 1,
-          repeat_penalty: 1.05,
-          max_tokens: 4096,
-          // Qwen3.5 thinks by default, and so does Inkling 2 (its switch is the effort): we want the transcription
-          chat_template_kwargs: { enable_thinking: false, reasoning_effort: this.#noThinking },
-        };
-    const r = await this.#post(url, body, signal);
-    const { raw, thinking, finish, used } = await streamed(r, onDelta);
-    return { ...splitThinking(raw, thinking), finish, ...speed(used) };
+    const body = () =>
+      server
+        ? {
+            ...(this.config.name ? { model: this.config.name } : {}),
+            messages: asked,
+            ...(offered.length ? { tools: offered } : {}),
+            stream: true,
+            temperature: 0,
+            max_tokens: 4096,
+          }
+        : {
+            ...(this.kind === "llamatop" ? { model: this.config.name } : {}), // the run, for llamatop's gateway
+            messages: asked,
+            ...(offered.length ? { tools: offered } : {}),
+            stream: true,
+            stream_options: { include_usage: true }, // how much it read and wrote, in the last event
+            temperature: 0,
+            top_k: 1,
+            repeat_penalty: 1.05,
+            max_tokens: 4096,
+            // Qwen3.5 thinks by default, and so does Inkling 2 (its switch is the effort): we want the transcription
+            chat_template_kwargs: { enable_thinking: false, reasoning_effort: this.#noThinking },
+          };
+    return await this.#rounds(url, body, asked, tools, onDelta, signal);
   }
 
   /**
    * A chat answer (src/chat.ts), streamed: `onDelta` gets the thinking and the answer so far. Thinking is on
    * for our own engine; another program's server gets only the standard fields and decides.
    *
-   * `zoom`: the model may look closer at parts of the picture (the "zoom" tool, ZOOM_TOOL), as often as it likes:
-   * each part is shown to it and it goes on, until it writes its answer. When the context it has left wouldn't hold
-   * another part and the answer (known for our engine and llamatop's), it is told to write with what it has seen.
+   * `zoom`, `figure`: what the model may do (Tools), as often as it likes, until it writes its answer (#rounds).
    * The answer's thinking, text and tokens are those of all its rounds.
    */
   async chat(
     messages: unknown[],
-    opts: { think: boolean; maxTokens?: number; onDelta: (d: Delta) => void; zoom?: Zooming },
+    opts: { think: boolean; maxTokens?: number; onDelta: (d: Delta) => void } & Tools,
     signal: AbortSignal,
   ) {
     const url = await this.ensure();
     const server = this.kind === "server";
     if (server) await checkLocalUrl(this.config.url ?? "");
     const asked = [...messages];
+    const offered = toolList(opts);
     const body = () =>
       server
         ? {
             ...(this.config.name ? { model: this.config.name } : {}),
             messages: asked,
-            ...(opts.zoom ? { tools: [ZOOM_TOOL] } : {}),
+            ...(offered.length ? { tools: offered } : {}),
             stream: true,
             ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}), // none: until done or the context is full
             temperature: 0.6,
@@ -456,7 +460,7 @@ export class Model {
         : {
             ...(this.kind === "llamatop" ? { model: this.config.name } : {}),
             messages: asked,
-            ...(opts.zoom ? { tools: [ZOOM_TOOL] } : {}),
+            ...(offered.length ? { tools: offered } : {}),
             stream: true,
             stream_options: { include_usage: true }, // how much it wrote, in the last event
             ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}), // none: until done or the context is full
@@ -470,14 +474,36 @@ export class Model {
               reasoning_effort: opts.think ? "high" : this.#noThinking,
             },
           };
+    return await this.#rounds(url, body, asked, opts, opts.onDelta, signal);
+  }
+
+  /**
+   * Ask, and answer the tools the model calls (Tools), until it writes its answer: each round's text is the
+   * answer's, in order. When the context it has left wouldn't hold another picture and the rest (known for our
+   * engine and llamatop's), or it has called MAX_TOOL_CALLS, it is told to write with what it has seen. The
+   * thinking, text and tokens are those of all its rounds.
+   */
+  async #rounds(
+    url: string,
+    body: () => unknown,
+    asked: unknown[],
+    tools: Tools,
+    onDelta: (d: Delta) => void,
+    signal: AbortSignal,
+  ) {
+    const offered = toolList(tools).length > 0;
     // the rounds before this one: their thinking, text and tokens, to which this one's are added
     const before = { text: "", thinking: "", textTokens: 0, thinkTokens: 0 };
     const total = { written: 0, writeMs: 0, promptN: 0, promptMs: 0 };
     let refused = false;
+    let rounds = 0;
+    let figures = 0;
+    let calls = 0;
     for (;;) {
+      rounds++;
       const r = await this.#post(url, body(), signal);
       const round = await streamed(r, (d) =>
-        opts.onDelta({
+        onDelta({
           text: before.text + d.text,
           thinking: joined(before.thinking, d.thinking),
           textTokens: before.textTokens + d.textTokens,
@@ -494,8 +520,10 @@ export class Model {
       before.thinking = joined(before.thinking, split.thinking);
       before.textTokens += round.textTokens;
       before.thinkTokens += round.thinkTokens;
-      if (!opts.zoom || !round.calls.length || refused) {
+      if (!offered || !round.calls.length || refused) {
         // (refused already, and it asks again: what it wrote is the answer)
+        if (rounds === 1)
+          return { text: before.text, thinking: before.thinking, finish: round.finish, ...speed(round.used) };
         return {
           text: before.text,
           thinking: before.thinking,
@@ -515,39 +543,59 @@ export class Model {
       });
       const used = (round.used.usage?.prompt_tokens ?? 0) + (round.used.usage?.completion_tokens ?? 0);
       const ctx = this.context;
-      const full = ctx !== null && used > 0 && used + ZOOM_ROOM > ctx;
+      const full = ctx !== null && used > 0 && used + TOOL_ROOM > ctx;
       for (const c of round.calls) {
+        const name = c.function.name;
         let box: number[] = [];
         try {
           box = (JSON.parse(c.function.arguments || "{}") as { box?: number[] }).box ?? [];
         } catch {
           /* said wrong: told so */
         }
-        const ok = c.function.name === "zoom" && Array.isArray(box) && box.length === 4;
-        if (full || !ok) {
-          refused ||= full;
-          asked.push({
-            role: "tool",
-            tool_call_id: c.id,
-            content: full
-              ? "There is no more room to look closer: write the page now, with what you have seen."
-              : 'Not understood: call zoom with {"box": [x1, y1, x2, y2]}, each from 0 to 1000.',
-          });
+        const known = (name === "zoom" && tools.zoom) || (name === "figure" && tools.figure);
+        const ok = known && Array.isArray(box) && box.length === 4;
+        const answer = (content: unknown) => asked.push({ role: "tool", tool_call_id: c.id, content });
+        const enough = ++calls > MAX_TOOL_CALLS;
+        if (full || enough || !ok) {
+          refused ||= full || enough;
+          answer(
+            full || enough
+              ? "There is no more room to look at pictures: write the page now, with what you have seen."
+              : known
+                ? `Not understood: call ${name} with {"box": [x1, y1, x2, y2]}, each from 0 to 1000.`
+                : `There is no tool called ${JSON.stringify(name)}.`,
+          );
           continue;
         }
-        const part = await opts.zoom.look(box);
-        opts.zoom.onZoom?.(part.box);
-        asked.push({
-          role: "tool",
-          tool_call_id: c.id,
-          content: [
+        if (name === "zoom") {
+          const part = await tools.zoom!.look(box);
+          tools.zoom!.onZoom?.(part.box);
+          answer([
             { type: "text", text: `The part [${part.box.join(", ")}] of the page, closer:` },
             {
               type: "image_url",
               image_url: { url: `data:image/jpeg;base64,${part.jpeg.toString("base64")}` },
             },
-          ],
-        });
+          ]);
+          continue;
+        }
+        // (models call tools before they write, not in the middle of their text, and don't copy what a tool
+        // answers into it: tested with Qwen3.5 9B, which asked to call it where the drawing is left that part of
+        // the page out, and given a line to write where the drawing is never wrote it; so the drawings are found
+        // first, and placed in the text afterwards: pipeline.ts placeFigures)
+        const n = ++figures;
+        const cut = await tools.figure!.cut(box, n);
+        tools.figure!.onFigure?.(cut.box, n);
+        answer([
+          {
+            type: "text",
+            text:
+              `Drawing ${n} [${cut.box.join(", ")}] is cut out of the page, as below: it will be placed in the ` +
+              "page where it is. If it cuts off part of the drawing, or takes in writing that isn't part of it, call " +
+              "figure again with a better box. Then write the page, without the drawings.",
+          },
+          { type: "image_url", image_url: { url: `data:image/jpeg;base64,${cut.jpeg.toString("base64")}` } },
+        ]);
       }
     }
   }
@@ -689,7 +737,7 @@ interface ToolCall {
 const joined = (a: string, b: string) => (a && b ? `${a}\n\n${b}` : a || b);
 
 /**
- * The model looking closer (Model.chat): `look` gives the part of the page a box says ([x1, y1, x2, y2], 0–1000
+ * The model looking closer (Model's tools): `look` gives the part of the page a box says ([x1, y1, x2, y2], 0–1000
  * across and down what it was shown) as a JPEG, and the box it is (made larger when it was too small); `onZoom`
  * is told each part looked at.
  */
@@ -698,8 +746,31 @@ export interface Zooming {
   onZoom?: (box: number[]) => void;
 }
 
-/** Room a closer look needs in the context: its picture, and the page still to be written after it. */
-const ZOOM_ROOM = 2500 + 4096;
+/**
+ * The model cutting a drawing out of the page (Model's tools): `cut` makes drawing `n` (1, 2…, each call) from the
+ * part of the page a box says ([x1, y1, x2, y2], 0–1000 across and down what it was shown): the picture as it will
+ * be placed (JPEG), and the box it is; `onFigure` is told each one. They are placed in the text once it is written
+ * (pipeline.ts placeFigures).
+ */
+export interface Figuring {
+  cut(box: number[], n: number): Promise<{ jpeg: Buffer; box: number[] }>;
+  onFigure?: (box: number[], n: number) => void;
+}
+
+/** What the model may do while it reads or answers: look closer at the page, cut a drawing out of it. */
+export interface Tools {
+  zoom?: Zooming;
+  figure?: Figuring;
+}
+
+/** The tools offered, in OpenAI's format. */
+const toolList = (t: Tools) => [...(t.zoom ? [ZOOM_TOOL] : []), ...(t.figure ? [FIGURE_TOOL] : [])];
+
+/** The most tools a model may call for one answer (a model that keeps calling, at temperature 0, would never end). */
+const MAX_TOOL_CALLS = 16;
+
+/** Room a tool's answer needs in the context: its picture, and the page still to be written after it. */
+const TOOL_ROOM = 2500 + 4096;
 
 /** The tool that lets a model look closer at part of the page (OpenAI's tools format). */
 export const ZOOM_TOOL = {
@@ -718,6 +789,35 @@ export const ZOOM_TOOL = {
           items: { type: "number" },
           description:
             "[x1, y1, x2, y2]: the part to look at, from 0 to 1000 across the page's width and down its height " +
+            "(0, 0 the top left corner)",
+        },
+      },
+      required: ["box"],
+    },
+  },
+};
+
+/**
+ * The tool that cuts a drawing out of the page, to be placed in the text where it is (OpenAI's tools format):
+ * figures, diagrams, graphs and sketches stay as drawn instead of being described or redrawn.
+ */
+export const FIGURE_TOOL = {
+  type: "function",
+  function: {
+    name: "figure",
+    description:
+      "Cut a drawing of the page (a figure, diagram, graph, sketch, picture) out of it, as an image that is " +
+      "placed in the page where the drawing is, instead of describing it or drawing it again in LaTeX. Call it " +
+      "first, once for each drawing, before you write the page. Its box holds the whole drawing with its labels, " +
+      "and not the writing around it, which you write as text.",
+    parameters: {
+      type: "object",
+      properties: {
+        box: {
+          type: "array",
+          items: { type: "number" },
+          description:
+            "[x1, y1, x2, y2]: the drawing, from 0 to 1000 across the page's width and down its height " +
             "(0, 0 the top left corner)",
         },
       },

@@ -5,10 +5,10 @@
 // "Installed" and "Built-in" force one or the other.
 
 import { existsSync, readdirSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { install, programPath, supported } from "./components.ts";
-import { type Family, familyFor, pageDocument } from "./pipeline.ts";
+import { type Family, familyFor, FIGURES, figureFiles, pageDocument } from "./pipeline.ts";
 import { run, which } from "./run.ts";
 import { arabicInLatin } from "./scripts.ts";
 import { msg } from "./i18n.ts";
@@ -49,6 +49,17 @@ function texDirs(): string[] {
 export function findSystemTex(): SystemTex {
   const extra = texDirs();
   return { pdflatex: which("pdflatex", extra), xelatex: which("xelatex", extra) };
+}
+
+/**
+ * The drawings a page uses (pipeline.ts figureFiles), copied from `from` (its session's FIGURES folder) into the
+ * folder it is compiled in, where its text finds them; one that is gone is left out (the compile says so).
+ */
+export async function copyFigures(body: string, from: string | undefined, dir: string) {
+  const names = figureFiles(body);
+  if (!from || !names.length) return;
+  await mkdir(join(dir, FIGURES), { recursive: true });
+  for (const n of names) await copyFile(join(from, n), join(dir, FIGURES, n)).catch(() => {});
 }
 
 export interface CompileResult {
@@ -165,9 +176,11 @@ export class Tex {
   }
 
   /** Compile `body` as one page in `dir` (wiped first). */
-  async compile(dir: string, body: string, lang: string): Promise<CompileResult> {
+  /** `figures`: the session's folder of drawings, which the page's text may use. */
+  async compile(dir: string, body: string, lang: string, figures?: string): Promise<CompileResult> {
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
+    await copyFigures(body, figures, dir);
     const mixed = arabicInLatin(body, lang);
     const sys = this.mode !== "builtin" ? this.#systemProgram(lang, mixed) : null;
     if (sys) {
