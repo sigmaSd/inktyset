@@ -4,8 +4,7 @@
 
 import { diffWords } from "../../src/diff.ts";
 import { meaningDiff } from "../../src/score.ts";
-import type { EngineProfile, FitPreview } from "../../src/engine-profile.ts";
-import { num, t, uiLang } from "./i18n.ts";
+import { t, uiLang } from "./i18n.ts";
 
 interface Reading {
   at: number;
@@ -54,8 +53,6 @@ interface Contender {
   gone: string;
   /** How many checked pages it's shown first. */
   examples: number;
-  /** How our engine is started for it (null: as for the app). */
-  engine: EngineProfile | null;
   modelFile: string;
   mmprojFile: string;
   url: string;
@@ -172,9 +169,6 @@ export function initShowdown(d: Deps) {
   $("#sdAddDialog").addEventListener("click", (e) => void onClick(e));
   $("#sdAddDialog").addEventListener("change", () => addForm());
   $("#sdExamples").addEventListener("input", () => clampExamples());
-  // the engine options: where the model would go, again as they change
-  $("#sdEngine").addEventListener("toggle", () => scheduleFit());
-  $("#sdEngine").addEventListener("input", () => scheduleFit());
   $("#sdAddForm").addEventListener("submit", (e) => e.preventDefault()); // Enter in a field: not a reload
   $("#sdcEvery").addEventListener("change", () => drawText());
   addEventListener("resize", () => stickyRows()); // narrower columns: names on more lines
@@ -327,13 +321,6 @@ function draw() {
         <span class="tag${c.think ? " think" : ""}">${t(c.think ? "sdThinking" : "sdPlain")}</span>
         ${c.prompt ? `<span class="tag own" title="${esc(c.prompt.slice(0, 600))}">${t("sdOwnPrompt")}</span>` : ""}
         ${usable(c) ? `<span class="tag examples">${t("sdExamplesTag", { n: usable(c) })}</span>` : ""}
-        ${
-          c.engine
-            ? `<span class="tag engine" dir="ltr" title="${esc(t("sdEngine"))}">${engineSummary(c.engine)
-                .map((o) => `<span>${esc(o)}</span>`)
-                .join(" · ")}</span>`
-            : ""
-        }
         ${c.mtp ? `<span class="tag mtp" title="${esc(t("sdMtpTitle"))}">${t("sdMtp")}</span>` : ""}
         ${c.app ? `<span class="tag app">${t("sdYourModel")}</span>` : ""}
         ${c.gone ? `<span class="tag gone" title="${esc(c.gone)}">${t("sdGone")}</span>` : ""}
@@ -754,65 +741,16 @@ function openAdd(c?: Contender) {
     runChosen = c.kind === "llamatop" ? c.model : "";
     $<HTMLInputElement>("#sdThink").checked = c.think;
     $<HTMLInputElement>("#sdExamples").value = String(c.examples);
-    const e = c.engine ?? {};
-    $<HTMLInputElement>("#sdCtx").value = e.ctx ? String(e.ctx) : "";
-    $<HTMLInputElement>("#sdUbatch").value = e.ubatch ? String(e.ubatch) : "";
-    $<HTMLSelectElement>("#sdFlash").value = e.flashAttn ?? "";
-    $<HTMLSelectElement>("#sdKvType").value = e.kvType ?? "";
-    $<HTMLSelectElement>("#sdLoadMode").value = e.loadMode ?? "";
-    $<HTMLInputElement>("#sdNoOpOffload").checked = e.opOffload === false;
-    $<HTMLInputElement>("#sdKvCpu").checked = !!e.kvOnCpu;
-    $<HTMLInputElement>("#sdVisionCpu").checked = !!e.visionOnCpu;
-    $<HTMLInputElement>("#sdNoMtp").checked = e.mtp === false;
-    $<HTMLInputElement>("#sdExtra").value = e.extra ?? "";
     $<HTMLInputElement>(
       `#sdAddForm input[name="sdPrompt"][value="${c.prompt ? "own" : "settings"}"]`,
     ).checked = true;
   }
   $<HTMLTextAreaElement>("#sdPromptText").value = c?.prompt ?? sd?.instructions ?? "";
-  $<HTMLDetailsElement>("#sdEngine").open = !!c?.engine;
-  fitShown = "";
-  $("#sdFit").textContent = "";
   addForm();
   $<HTMLDialogElement>("#sdAddDialog").showModal();
 }
 
-// ---------------------------------------------------------------- engine options (src/engine-profile.ts)
-
-/** The engine options in the form (the server keeps only what is set, checked). */
-function formProfile(): EngineProfile {
-  const v = (id: string) => $<HTMLInputElement | HTMLSelectElement>(id).value.trim();
-  return {
-    ctx: Number(v("#sdCtx")) || undefined,
-    ubatch: Number(v("#sdUbatch")) || undefined,
-    flashAttn: (v("#sdFlash") || undefined) as EngineProfile["flashAttn"],
-    kvType: (v("#sdKvType") || undefined) as EngineProfile["kvType"],
-    loadMode: (v("#sdLoadMode") || undefined) as EngineProfile["loadMode"],
-    opOffload: $<HTMLInputElement>("#sdNoOpOffload").checked ? false : undefined,
-    kvOnCpu: $<HTMLInputElement>("#sdKvCpu").checked || undefined,
-    visionOnCpu: $<HTMLInputElement>("#sdVisionCpu").checked || undefined,
-    mtp: $<HTMLInputElement>("#sdNoMtp").checked ? false : undefined,
-    extra: v("#sdExtra") || undefined,
-  };
-}
-
-/** A column's engine options, short, as llama.cpp's options (not translated: they are its words). */
-function engineSummary(e: EngineProfile): string[] {
-  return [
-    e.ctx && `-c ${e.ctx}`,
-    e.ubatch && `-ub ${e.ubatch}`,
-    e.flashAttn && `-fa ${e.flashAttn}`,
-    e.kvType && `KV ${e.kvType}`,
-    e.kvOnCpu && "-nkvo",
-    e.opOffload === false && "--no-op-offload",
-    e.visionOnCpu && "--no-mmproj-offload",
-    e.mtp === false && "--spec-type none",
-    e.loadMode && `--load-mode ${e.loadMode}`,
-    e.extra,
-  ].filter((x): x is string => !!x);
-}
-
-/** The column as the form describes it, for the server (add, edit, where its model would go). */
+/** The column as the form describes it, for the server (add, edit). */
 function formColumn() {
   const f = $<HTMLFormElement>("#sdAddForm");
   const kind = ($<HTMLInputElement>('input[name="kind"]:checked', f)?.value ??
@@ -830,105 +768,9 @@ function formColumn() {
     apiKey: val("#sdKey"),
     think: $<HTMLInputElement>("#sdThink").checked,
     examples: Number($<HTMLInputElement>("#sdExamples").value),
-    engine: kind === "server" || kind === "llamatop" ? undefined : formProfile(),
   };
 }
 
-/** `auto`: thinking's context, picked to keep the model where it is ("later": when it reads; null: not picked). */
-type Fit = FitPreview & {
-  ctx: number;
-  auto: "picked" | "later" | null;
-  skipped: string[];
-  mtp: boolean;
-  busy: boolean;
-};
-let fitTimer: ReturnType<typeof setTimeout> | null = null;
-/** The column last asked about (its JSON): asked again only when it changes. */
-let fitShown = "";
-let fitSeq = 0;
-
-/** Where the model would go, worked out again a moment after the form stops changing (it takes seconds). */
-function scheduleFit() {
-  if (fitTimer) clearTimeout(fitTimer);
-  const col = formColumn();
-  const box = $("#sdFit");
-  const ready =
-    $<HTMLDetailsElement>("#sdEngine").open &&
-    col.kind !== "server" &&
-    col.kind !== "llamatop" &&
-    (col.kind !== "files" || (col.modelFile && col.mmprojFile));
-  if (!ready) return;
-  // what decides where it goes (not the instructions, nor the name)
-  const key = JSON.stringify([col.kind, col.modelFile, col.mmprojFile, col.think, col.examples, col.engine]);
-  if (key === fitShown) return;
-  fitTimer = setTimeout(async () => {
-    fitShown = key;
-    const seq = ++fitSeq;
-    box.classList.add("working");
-    if (!box.textContent) box.textContent = t("sdFitWorking");
-    try {
-      const r = (await deps.api("/api/showdown/fit", col)) as Fit;
-      if (seq === fitSeq) drawFit(r);
-    } catch (err) {
-      if (seq === fitSeq) {
-        box.innerHTML = `<p class="bad-text">${deps.esc((err as Error).message)}</p>`;
-        fitShown = ""; // asked again on the next change
-      }
-    } finally {
-      if (seq === fitSeq) box.classList.remove("working");
-    }
-  }, 700);
-}
-
-/** Memory in MiB, in binary GB as memory is sold ("16 GB" card: 16384 MiB; bytes() is for downloads, in 1e9). */
-const mib = (n: number) =>
-  n >= 1024 ? t("gb", { n: num(n / 1024, 1) }) : t("mb", { n: num(Math.round(n)) });
-
-function drawFit(r: Fit) {
-  const { esc } = deps;
-  const ctx =
-    r.auto === "picked"
-      ? t("sdFitCtxAuto", { n: r.ctx })
-      : r.auto === "later"
-        ? t("sdFitCtxLater", { n: r.ctx })
-        : t("sdFitCtx", { n: r.ctx });
-  let h = `<p class="note">${esc(ctx)}</p>`;
-  if (!r.devices.length) h += `<p>${esc(t("sdFitNoCard"))}</p>`;
-  for (const d of r.devices) {
-    const parts = [d.model, d.context, d.compute, r.vision];
-    const used = parts.reduce((a, b) => a + b, 0);
-    const pct = (n: number) => `${Math.max(0, Math.min(100, (n / d.total) * 100)).toFixed(1)}%`;
-    h += `<p><b>${esc(t("sdFitCard", { name: d.name, used: mib(used), total: mib(d.total) }))}</b>
-      <span class="note">${esc(t("sdFitFree", { free: mib(d.free) }))}</span></p>
-      <div class="sd-bar${used > d.total ? " over" : ""}">
-        ${["model", "context", "scratch", "vision"].map((k, i) => `<span class="${k}" style="width:${pct(parts[i])}"></span>`).join("")}
-      </div>
-      <p class="note sd-fit-legend">${(
-        [
-          ["model", "sdFitModel", d.model],
-          ["context", "sdFitContext", d.context],
-          ["scratch", "sdFitScratch", d.compute],
-          ["vision", "sdFitVision", r.vision],
-        ] as const
-      )
-        .map(([k, key, n]) => `<span><i class="${k}"></i>${esc(t(key, { size: mib(n) }))}</span>`)
-        .join("")}</p>`;
-  }
-  h += `<p>${esc(t("sdFitRam", { model: mib(r.host.model), context: mib(r.host.context) }))}</p>`;
-  h += `<p>${esc(
-    !r.layers
-      ? t("sdFitAll")
-      : r.layers.partial
-        ? t("sdFitLayers", { n: r.layers.total, k: r.layers.partial })
-        : t("sdFitLayersOnly", { n: r.layers.total }),
-  )}</p>`;
-  if (r.mtp) h += `<p class="note">${esc(t("sdFitMtp"))}</p>`;
-  if (r.busy) h += `<p class="note">${esc(t("sdFitBusy"))}</p>`;
-  if (r.skipped.length)
-    h += `<p class="bad-text">${esc(t("sdFitSkipped", { list: r.skipped.join(", ") }))}</p>`;
-  if (r.problem) h += `<p class="bad-text" dir="ltr">${esc(r.problem)}</p>`;
-  $("#sdFit").innerHTML = h;
-}
 /** The most examples a column can show here: the session's checked pages (never the page read, but it may not be checked). */
 const maxExamples = () => sd?.pages.filter((p) => p.checked).length ?? 0;
 /** The examples a column actually shows in this session. */
@@ -952,8 +794,6 @@ function addForm() {
   $("#sdAddServer").hidden = kind !== "server";
   $("#sdAddLlamatop").hidden = kind !== "llamatop";
   if (kind === "llamatop" && llamatopRuns === null) void listRuns();
-  $("#sdEngine").hidden = kind === "server" || kind === "llamatop"; // its own engine: not ours to start
-  scheduleFit();
   $("#sdModelFile").textContent = files.model || t("sdNoFile");
   $("#sdMmprojFile").textContent = files.mmproj || t("sdNoFile");
   const own = $<HTMLInputElement>('#sdAddForm input[name="sdPrompt"]:checked')?.value === "own";

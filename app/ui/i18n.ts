@@ -566,50 +566,9 @@ export const UI_SOURCE = {
   sdLiveWaiting:
     "No words yet: it is reading the prompt (the instructions, the picture, and the examples if any).",
   sdLiveLoading: "Loading the model…",
-  sdEngine: "Engine options",
-  sdEngineHelp:
-    "How llama.cpp is started for this model: what goes on the graphics card, and what stays in the computer's memory.",
-  sdCtx: "Context (tokens)",
-  sdAuto: "auto",
-  sdUbatch: "Prompt batch",
-  sdFlash: "Flash attention",
-  sdKvType: "Context memory precision",
-  sdLoadMode: "Model file",
-  sdDefault: "default",
-  sdNoOpOffload: "Compute the weights in the computer's memory there",
-  sdNoOpOffloadHelp: "Instead of copying them to the card to read long prompts, which takes card memory.",
-  sdKvCpu: "Context memory in the computer's memory",
-  sdVisionCpu: "Vision part on the processor",
   sdMtp: "MTP",
   sdMtpTitle:
-    "Guesses ahead: its model has the layer for it (MTP), so it guesses a few tokens ahead and checks them at once, writing about twice as fast. Turn it off in Edit, Engine options.",
-  sdNoMtp: "Don't guess ahead",
-  sdNoMtpHelp:
-    "A model that has the layer for it (MTP) guesses a few tokens ahead and checks them at once: it writes about twice as fast, for some card memory. Inktyset turns it on by itself.",
-  sdExtra: "More options",
-  sdFitWorking: "Working out where it goes…",
-  sdFitCard: "{name}: {used} of {total}",
-  sdFitModel: "model {size}",
-  sdFitContext: "context {size}",
-  sdFitScratch: "scratch {size}",
-  sdFitVision: "vision {size}",
-  sdFitFree: "{free} free now",
-  sdFitMtp: "This model guesses ahead (MTP): that takes some more card memory, not counted here.",
-  sdFitBusy: "An engine is running: the card's free memory doesn't count what it would free.",
-  sdFitRam: "Computer's memory: model {model}, context {context}",
-  sdFitAll: "All of it on the card.",
-  sdFitLayers: {
-    one: "{n} layer on the card, {k} of them with experts in the computer's memory",
-    other: "{n} layers on the card, {k} of them with experts in the computer's memory",
-  },
-  sdFitLayersOnly: { one: "{n} layer on the card", other: "{n} layers on the card" },
-  sdFitNoCard: "No graphics card: all of it in the computer's memory.",
-  sdFitSkipped: "Not known to this engine, left out: {list}",
-  sdFitCtx: "Context: {n} tokens",
-  sdFitCtxAuto:
-    "Context: {n} tokens, the most that keeps the model where it is. It thinks until it's done or that is full.",
-  sdFitCtxLater:
-    "Context: {n} tokens for now. An engine is running: a larger one is tried when it reads, if the model stays where it is.",
+    "Guesses ahead: its model has the layer for it (MTP), so it guesses a few tokens ahead and checks them at once, writing about twice as fast.",
 } satisfies Record<string, Source>;
 
 /** What a translator should know about an entry (comments in the .pot file). */

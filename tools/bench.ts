@@ -23,13 +23,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { programPath } from "../src/components.ts";
 import { distance } from "../src/diff.ts";
-import {
-  cleanProfile,
-  type EngineProfile,
-  mtpArgs,
-  profileArgs,
-  programFlags,
-} from "../src/engine-profile.ts";
+import { mtpArgs, splitArgs } from "../src/llamacpp.ts";
 import { effortOff } from "../src/gguf.ts";
 import { pageMessages } from "../src/model.ts";
 import { cleanLatex, PROMPT } from "../src/pipeline.ts";
@@ -48,7 +42,8 @@ interface ModelEntry {
   name: string;
   model: string;
   mmproj: string;
-  engine?: EngineProfile;
+  /** More options for llama-server, typed as on its command line. */
+  args?: string;
 }
 
 const { values } = parseArgs({
@@ -83,7 +78,7 @@ if (reading && !existsSync(modelsFile)) {
 }
 const models = (reading ? (JSON.parse(readFileSync(modelsFile, "utf8")) as ModelEntry[]) : [])
   .filter((m) => !values.models || m.name.toLowerCase().includes(values.models.toLowerCase()))
-  .map((m) => ({ ...m, model: home(m.model), mmproj: home(m.mmproj), engine: cleanProfile(m.engine) }));
+  .map((m) => ({ ...m, model: home(m.model), mmproj: home(m.mmproj), args: splitArgs(m.args ?? "") }));
 const userData = process.env.INKTYSET_USERDATA ?? join(homedir(), ".config", "Inktyset");
 const server = reading ? (values.engine ?? (await programPath(userData, "engine"))) : null;
 if (reading && !server) {
@@ -171,13 +166,12 @@ const slug = (s: string) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 
-/** An engine as Inktyset starts it (src/model.ts), with the model's profile; resolves once it answers /health. */
+/** An engine as Inktyset starts it (src/model.ts), with the model's options; resolves once it answers /health. */
 async function start(m: (typeof models)[number], logs: string) {
   const port = await freePort();
-  const { args: extra, skipped } = profileArgs(m.engine, await programFlags(server!));
-  if (skipped.length) console.log(`  not known to this engine, left out: ${skipped.join(", ")}`);
-  extra.push(...(await mtpArgs(server!, m.model, extra))); // guessing ahead, as Inktyset does
-  const ctx = m.engine?.ctx ?? Number(values.ctx);
+  const extra = [...m.args, ...(await mtpArgs(server!, m.model, m.args))]; // guessing ahead, as Inktyset does
+  const c = extra.findLastIndex((a) => a === "-c" || a === "--ctx-size");
+  const ctx = c >= 0 ? Number(extra[c + 1]) : Number(values.ctx);
   const args = ["-m", m.model, "--mmproj", m.mmproj, "-c", String(ctx), "-np", "1", "--host", "127.0.0.1"];
   args.push("--port", String(port), "--jinja", "--no-webui", ...extra);
   const log = openSync(join(logs, `${slug(m.name)}.log`), "w");

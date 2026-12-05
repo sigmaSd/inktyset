@@ -19,17 +19,7 @@ import { MODEL_FILES } from "./components.ts";
 import { latexToTypst } from "./convert.ts";
 import type { Core } from "./core.ts";
 import { distance } from "./diff.ts";
-import {
-  cleanProfile,
-  type EngineProfile,
-  fitPreview,
-  fitTool,
-  keepsLayout,
-  mtpArgs,
-  profileArgs,
-  profileKey,
-  programFlags,
-} from "./engine-profile.ts";
+import { fitPreview, fitTool, keepsLayout, mtpArgs } from "./llamacpp.ts";
 import { msg } from "./i18n.ts";
 import { keyOf, type Library } from "./library.ts";
 import { type Delta, type Example, Model, type ModelConfig, type ModelKind, pageMessages } from "./model.ts";
@@ -56,8 +46,6 @@ export interface Contender {
   /** How many of the session's checked pages it is shown first, with their text (none: 0). No cap: the engine's
    * memory is the limit, and reading says so when it's reached. */
   examples?: number;
-  /** How our engine is started for it (src/engine-profile.ts); none: as for the app. Not for a server's model. */
-  engine?: EngineProfile;
 }
 
 /** A reading kept (its text is beside it, <page>.tex). */
@@ -80,8 +68,6 @@ export interface Reading {
   combo?: string;
   /** The pages it was shown first, as examples. */
   examples?: string[];
-  /** The column's engine options the engine didn't know: left out of this reading. */
-  skipped?: string[];
   pic: number;
   ok: boolean | null;
   err: string;
@@ -149,19 +135,18 @@ const sameCombo = (a: Omit<Contender, "id">, b: Omit<Contender, "id">) =>
   sameModel(a, b) &&
   a.think === b.think &&
   (a.prompt ?? null) === (b.prompt ?? null) &&
-  (a.examples ?? 0) === (b.examples ?? 0) &&
-  profileKey(a.engine) === profileKey(b.engine);
+  (a.examples ?? 0) === (b.examples ?? 0);
 
 /**
  * What a reading was made with, besides the instructions (which have their own key): the model, the thinking, the
- * examples, the engine's options.
+ * examples.
  */
 export const comboKey = (c: Omit<Contender, "id">) =>
   keyOf(
     JSON.stringify([c.kind, c.modelFile ?? "", c.mmprojFile ?? "", c.url ?? "", c.name ?? "", c.think]) +
-      // none: the key from before examples (and engine options) existed, so the readings made then stay current
-      (c.examples ? `|${c.examples}` : "") +
-      (c.engine ? `|${profileKey(c.engine)}` : ""),
+      // none: the key from before examples existed, so the readings made then stay current (a column's engine
+      // options, gone since, were "|<options>" after it: those readings are outdated)
+      (c.examples ? `|${c.examples}` : ""),
   );
 
 /** Room for thinking: the instructions, the picture, a long thinking and the page. */
@@ -209,8 +194,14 @@ export class Showdown {
     if (this.#loaded) return;
     this.#loaded = true;
     try {
-      const saved = JSON.parse(await readFile(this.#file, "utf8")) as { contenders?: Contender[] };
-      this.contenders = saved.contenders ?? [];
+      const saved = JSON.parse(await readFile(this.#file, "utf8")) as {
+        contenders?: (Contender & { engine?: unknown })[];
+      };
+      // a column's engine options (before llamatop set them: src/llamatop.ts) are dropped: a plain column
+      this.contenders = (saved.contenders ?? []).map((c) => {
+        delete c.engine;
+        return c;
+      });
     } catch {
       /* never opened */
     }
@@ -244,7 +235,6 @@ export class Showdown {
     if (c.kind === "llamatop" && !c.name?.trim()) throw new Error(msg("llamatopNoRunChosen"));
     const prompt = c.prompt?.trim();
     const examples = Math.max(0, Math.round(Number(c.examples) || 0));
-    const engine = c.kind === "server" || c.kind === "llamatop" ? undefined : cleanProfile(c.engine);
     return {
       kind: c.kind,
       ...(c.kind === "files" ? { modelFile: c.modelFile, mmprojFile: c.mmprojFile } : {}),
@@ -255,7 +245,6 @@ export class Showdown {
       think: !!c.think,
       ...(prompt ? { prompt } : {}),
       ...(examples ? { examples } : {}),
-      ...(engine ? { engine } : {}),
     };
   }
 
@@ -280,9 +269,7 @@ export class Showdown {
     // the key isn't sent to the window: left empty, the column keeps its own
     const apiKey = c.apiKey || (c.kind === "server" && before.kind === "server" ? before.apiKey : undefined);
     const sameFiles = c.modelFile === before.modelFile && c.mmprojFile === before.mmprojFile;
-    // the engine's options, when the window doesn't send them, are the column's own still
-    const engine = "engine" in c ? c.engine : before.engine;
-    this.contenders[i] = { id, ...this.#shape({ ...c, apiKey, engine }, !sameFiles) };
+    this.contenders[i] = { id, ...this.#shape({ ...c, apiKey }, !sameFiles) };
     this.#jobs = this.#jobs.filter((j) => j.contender !== id); // waiting with the old settings
     if (this.#working?.contender === id) this.#abort?.abort();
     await this.#save();
@@ -469,7 +456,6 @@ export class Showdown {
         app: !c.think && !c.prompt && sameModel(c, { ...app, think: false }),
         prompt: c.prompt ?? null,
         examples: c.examples ?? 0,
-        engine: c.engine ?? null,
         mtp: await this.#guessesAhead(c),
         gone: this.gone(c),
         // to edit the column as it is
@@ -575,24 +561,20 @@ export class Showdown {
       url: c.url,
       name: c.name,
       apiKey: c.kind === "llamatop" ? s.llamatopKey : c.apiKey,
-      ...(c.kind === "llamatop"
-        ? {}
-        : c.engine?.ctx
-          ? { ctx: c.engine.ctx }
-          : c.think || c.examples
-            ? {
-                ctx:
-                  this.#thinkCtxs.get(this.#thinkKey(c) ?? "") ??
-                  (c.think ? THINK_CTX : 12288) + (c.examples ?? 0) * EXAMPLE_CTX,
-              }
-            : {}),
+      ...(c.kind !== "llamatop" && (c.think || c.examples)
+        ? {
+            ctx:
+              this.#thinkCtxs.get(this.#thinkKey(c) ?? "") ??
+              (c.think ? THINK_CTX : 12288) + (c.examples ?? 0) * EXAMPLE_CTX,
+          }
+        : {}),
     };
   }
 
-  /** A column whose context is picked (thinking, our engine, no context of its own): what it's picked for. */
+  /** A column whose context is picked (thinking, with our engine): what it's picked for. */
   #thinkKey(c: Omit<Contender, "id">): string | null {
-    if (!c.think || c.kind === "server" || c.engine?.ctx) return null;
-    return JSON.stringify([c.kind, c.modelFile ?? "", profileKey(c.engine), c.examples ?? 0]);
+    if (!c.think || (c.kind !== "builtin" && c.kind !== "files")) return null;
+    return JSON.stringify([c.kind, c.modelFile ?? "", c.examples ?? 0]);
   }
 
   /** The column's model and vision files. */
@@ -615,9 +597,7 @@ export class Showdown {
     let best = THINK_CTX + extra;
     let base: Awaited<ReturnType<typeof fitPreview>> | null = null;
     for (const n of THINK_CTXS) {
-      const fit = await fitPreview({ server, model, mmproj, ctx: n + extra, profile: c.engine }).catch(
-        () => null,
-      );
+      const fit = await fitPreview({ server, model, mmproj, ctx: n + extra }).catch(() => null);
       if (!fit?.devices.length) break; // it failed, or no card: the computer's memory, where the smallest will do
       if (!base) base = fit;
       else if (keepsLayout(base, fit)) best = n + extra;
@@ -627,50 +607,16 @@ export class Showdown {
   }
 
   /**
-   * Where a column's model would go with its engine options, without loading it (src/engine-profile.ts): on the
-   * graphics chip, in the computer's memory. While an engine of ours runs, the chip's free memory is less by its.
-   * A thinking column's context is picked here when nothing of ours runs (`auto`: "picked"), else when it reads.
-   */
-  async fit(c: Omit<Contender, "id">) {
-    const shaped = this.#shape(c, false);
-    if (shaped.kind === "server") throw new Error("a model server starts its own engine");
-    const busy = this.engine.running || this.#core.model.running;
-    const key = this.#thinkKey(shaped);
-    if (key && !busy && !this.#thinkCtxs.has(key))
-      this.#thinkCtxs.set(key, await this.#pickThinkCtx(shaped, this.#config({ id: "", ...shaped })));
-    const auto = key ? (this.#thinkCtxs.has(key) ? "picked" : "later") : null;
-    const config = this.#config({ id: "", ...shaped });
-    const server = await this.engine.serverPath(config);
-    if (!server) throw new Error(msg("notDownloaded"));
-    const [model, mmproj] = this.#files(shaped);
-    const ctx = config.ctx ?? 12288;
-    const fit = await fitPreview({ server, model, mmproj, ctx, profile: shaped.engine });
-    const { args, skipped } = profileArgs(shaped.engine, await programFlags(server));
-    // guessing ahead takes some card memory, which the preview's program doesn't count
-    const mtp = (await mtpArgs(server, model, args)).length > 0;
-    return { ...fit, ctx, auto, skipped, mtp, busy };
-  }
-
-  /**
-   * Will this column's model guess ahead (MTP: its file has the layer for it, the engine can, the column doesn't say
-   * no, and it hasn't refused to start with it)? (src/engine-profile.ts mtpArgs)
+   * Will this column's model guess ahead (MTP: its file has the layer for it, the engine can, and it hasn't refused
+   * to start with it)? (src/llamacpp.ts mtpArgs) A server's or llamatop's: theirs to say.
    */
   async #guessesAhead(c: Contender): Promise<boolean> {
-    if (c.kind === "server" || this.gone(c)) return false;
+    if ((c.kind !== "builtin" && c.kind !== "files") || this.gone(c)) return false;
     const config = this.#config(c);
     const bin = await this.engine.serverPath(config);
     if (!bin) return false;
     const model = c.kind === "files" ? c.modelFile! : join(this.#core.model.modelDir(), MODEL_FILES[0].file);
-    const { args } = await this.#engineArgs(c, config);
-    return (await mtpArgs(bin, model, args)).length > 0;
-  }
-
-  /** The column's engine options, as the engine in use names them, and those it doesn't know (left out). */
-  async #engineArgs(c: Contender, config: ModelConfig) {
-    if (!c.engine || c.kind === "server") return { args: [], skipped: [] };
-    const bin = await this.engine.serverPath(config);
-    if (!bin) return { args: [], skipped: [] }; // no engine: starting it says so
-    return profileArgs(c.engine, await programFlags(bin));
+    return (await mtpArgs(bin, model, [])).length > 0;
   }
 
   /** Make one reading (core.ts #loop calls this when nothing more urgent waits). */
@@ -692,7 +638,6 @@ export class Showdown {
     const abort = new AbortController();
     this.#abort = abort;
     this.#core.changed();
-    let skipped: string[] = [];
     try {
       const app = this.#core.model;
       const thinkKey = this.#thinkKey(c);
@@ -706,9 +651,6 @@ export class Showdown {
         this.#thinkCtxs.set(thinkKey, await this.#pickThinkCtx(c, this.#config(c)));
       }
       const config = this.#config(c);
-      const engine = await this.#engineArgs(c, config);
-      skipped = engine.skipped;
-      if (engine.args.length) config.args = engine.args;
       if (JSON.stringify(config) !== JSON.stringify(this.engine.config)) {
         await this.engine.stop();
         this.engine.config = config;
@@ -807,7 +749,6 @@ export class Showdown {
         prompt: keyOf(prompt),
         combo: comboKey(c),
         ...(exampleIds.length ? { examples: exampleIds } : {}),
-        ...(skipped.length ? { skipped } : {}),
         pic: p.pic ?? 0,
         ok: shown.ok,
         err: shown.err,

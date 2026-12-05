@@ -33,6 +33,6 @@ The pages of the English Handwritten Math Notes Dataset are by HumynLabs and its
 ## Models
 
 `models.json` (this computer's, not in git) lists what to run: a name, the model and its vision file (`~` for
-the home folder), and optionally `engine`, an engine profile as Compare models' columns have
-(src/engine-profile.ts: `ctx`, `ubatch`, `opOffload`, `kvType`…). A model whose file has the layer to guess ahead
-(MTP) guesses ahead, as in Inktyset; `"mtp": false` reads without.
+the home folder), and optionally `args`, more options for `llama-server` as typed on its command line
+(`"--moe-cache-mib 4096 -b 2048 -ub 2048"`; a `-c` there is the model's context instead of `--ctx`). A model whose
+file has the layer to guess ahead (MTP) guesses ahead, as in Inktyset; `--spec-type none` reads without.

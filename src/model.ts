@@ -18,7 +18,7 @@ import { createServer } from "node:net";
 import { basename, join } from "node:path";
 import { dirOf, MODEL_FILES, programPath } from "./components.ts";
 import { effortOff, templateEffortOff } from "./gguf.ts";
-import { mtpArgs, noMtp } from "./engine-profile.ts";
+import { mtpArgs, noMtp } from "./llamacpp.ts";
 import * as llamatop from "./llamatop.ts";
 import { checkLocalUrl } from "./local.ts";
 
@@ -44,8 +44,6 @@ export interface ModelConfig {
   apiKey?: string;
   /** How many tokens the engine holds (the instructions, the picture and the answer): more to think first. */
   ctx?: number;
-  /** More options for our engine, after its own (src/engine-profile.ts: a Compare column's). */
-  args?: string[];
 }
 
 /** "http://host:11434" or ".../v1/" → "http://host:11434/v1": where the OpenAI-style API is. */
@@ -202,8 +200,8 @@ export class Model {
     log.write(`\n--- ${new Date().toISOString()} ${bin}\n`);
     const own = this.kind === "files";
     const model = own ? this.config.modelFile! : join(dir, MODEL_FILES[0].file);
-    // guessing ahead with the model's own layer for it, when it has one (src/engine-profile.ts)
-    const mtp = await mtpArgs(bin, model, this.config.args ?? []);
+    // guessing ahead with the model's own layer for it, when it has one (src/llamacpp.ts)
+    const mtp = await mtpArgs(bin, model, []);
     this.#noThinking = await effortOff(model);
     const args = [
       "-m",
@@ -226,7 +224,6 @@ export class Model {
       "--no-webui",
       "--api-key",
       this.#key,
-      ...(this.config.args ?? []),
       ...mtp,
     ];
     this.#set("starting");

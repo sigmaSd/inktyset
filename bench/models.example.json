@@ -13,6 +13,6 @@
     "name": "Inkling 2 Mini Q4_K_XL, tuned",
     "model": "~/models/inkling2-mini/Inkling-2-Mini-UD-Q4_K_XL.gguf",
     "mmproj": "~/models/inkling2-mini/mmproj-F16.gguf",
-    "engine": { "opOffload": false, "ubatch": 256 }
+    "args": "--no-op-offload -ub 256"
   }
 ]
