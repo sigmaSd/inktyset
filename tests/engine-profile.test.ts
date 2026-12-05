@@ -1,6 +1,7 @@
 import { expect, test } from "vite-plus/test";
 import {
   cleanProfile,
+  keepsLayout,
   parseFit,
   parseHelp,
   profileArgs,
@@ -172,4 +173,21 @@ test("engine profile: a model that fits as asked; a fit llama.cpp refused", () =
   expect(refused.problem).toBe(
     "common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort",
   );
+});
+
+test("engine profile: a larger context is kept only while the model stays on the card (Inkling 2 Mini, 16 GB)", () => {
+  const at = (total: number, partial: number) => ({ layers: { total, partial }, problem: "" });
+  // as it starts: 24576 tokens, 49 layers on the card, 30 of them with experts in the computer's memory
+  const base = at(49, 30);
+  expect(keepsLayout(base, at(49, 30))).toBe(true);
+  expect(keepsLayout(base, at(49, 35))).toBe(true); // a few more experts moved: still worth it
+  expect(keepsLayout(base, at(49, 47))).toBe(false); // 32768: experts of 17 more layers moved
+  expect(keepsLayout(base, at(1, 0))).toBe(false); // 49152: the model leaves the card
+  // tuned (-ub 256 --no-op-offload): 65536 tokens cost 5 layers' experts
+  expect(keepsLayout(at(49, 29), at(49, 34))).toBe(true);
+  // a model that fits as asked: larger only while it still does
+  const fits = { layers: null, problem: "" };
+  expect(keepsLayout(fits, fits)).toBe(true);
+  expect(keepsLayout(fits, at(30, 0))).toBe(false);
+  expect(keepsLayout(base, { layers: null, problem: "failed to fit params" })).toBe(false);
 });

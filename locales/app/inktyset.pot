@@ -2446,3 +2446,11 @@ msgstr ""
 msgctxt "sdFitCtx"
 msgid "Context: {n} tokens"
 msgstr ""
+
+msgctxt "sdFitCtxAuto"
+msgid "Context: {n} tokens, the most that keeps the model where it is. It thinks until it's done or that is full."
+msgstr ""
+
+msgctxt "sdFitCtxLater"
+msgid "Context: {n} tokens for now. An engine is running: a larger one is tried when it reads, if the model stays where it is."
+msgstr ""

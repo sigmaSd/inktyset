@@ -805,7 +805,14 @@ function formColumn() {
   };
 }
 
-type Fit = FitPreview & { ctx: number; skipped: string[]; mtp: boolean; busy: boolean };
+/** `auto`: thinking's context, picked to keep the model where it is ("later": when it reads; null: not picked). */
+type Fit = FitPreview & {
+  ctx: number;
+  auto: "picked" | "later" | null;
+  skipped: string[];
+  mtp: boolean;
+  busy: boolean;
+};
 let fitTimer: ReturnType<typeof setTimeout> | null = null;
 /** The column last asked about (its JSON): asked again only when it changes. */
 let fitShown = "";
@@ -849,7 +856,13 @@ const mib = (n: number) =>
 
 function drawFit(r: Fit) {
   const { esc } = deps;
-  let h = `<p class="note">${esc(t("sdFitCtx", { n: r.ctx }))}</p>`;
+  const ctx =
+    r.auto === "picked"
+      ? t("sdFitCtxAuto", { n: r.ctx })
+      : r.auto === "later"
+        ? t("sdFitCtxLater", { n: r.ctx })
+        : t("sdFitCtx", { n: r.ctx });
+  let h = `<p class="note">${esc(ctx)}</p>`;
   if (!r.devices.length) h += `<p>${esc(t("sdFitNoCard"))}</p>`;
   for (const d of r.devices) {
     const parts = [d.model, d.context, d.compute, r.vision];

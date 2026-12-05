@@ -23,6 +23,8 @@ import {
   cleanProfile,
   type EngineProfile,
   fitPreview,
+  fitTool,
+  keepsLayout,
   mtpArgs,
   profileArgs,
   profileKey,
@@ -162,9 +164,14 @@ export const comboKey = (c: Omit<Contender, "id">) =>
 
 /** Room for thinking: the instructions, the picture, a long thinking and the page. */
 const THINK_CTX = 24576;
+/**
+ * The contexts thinking may get, smallest first: the largest that keeps the model where THINK_CTX has it (keepsLayout).
+ * Thinking writes until it's done or the context is full, so this is its limit. Not higher: llama-fit-params's answers
+ * beyond 64k jump about (Inkling 2 Mini: 1 layer on the card at 49152, 43 at 98304).
+ */
+const THINK_CTXS = [THINK_CTX, 32768, 49152, 65536];
 /** Room for each example page: its picture (up to about 2,500 tokens) and its text. */
 const EXAMPLE_CTX = 8192;
-const THINK_TOKENS = 16384;
 
 export class Showdown {
   contenders: Contender[] = [];
@@ -181,6 +188,8 @@ export class Showdown {
   #inEngine = "";
   /** A reading stopped the app's model while it was loaded: it's loaded again when the readings are done. */
   #reload = false;
+  /** Thinking's context, picked for a model and its options (#thinkKey), until the app quits. */
+  readonly #thinkCtxs = new Map<string, number>();
   /** Why a reading failed, by cell (until it's asked again). */
   readonly #failed = new Map<string, string>();
   readonly #readings = new Map<string, Reading | null>();
@@ -562,32 +571,75 @@ export class Showdown {
       ...(c.engine?.ctx
         ? { ctx: c.engine.ctx }
         : c.think || c.examples
-          ? { ctx: (c.think ? THINK_CTX : 12288) + (c.examples ?? 0) * EXAMPLE_CTX }
+          ? {
+              ctx:
+                this.#thinkCtxs.get(this.#thinkKey(c) ?? "") ??
+                (c.think ? THINK_CTX : 12288) + (c.examples ?? 0) * EXAMPLE_CTX,
+            }
           : {}),
     };
+  }
+
+  /** A column whose context is picked (thinking, our engine, no context of its own): what it's picked for. */
+  #thinkKey(c: Omit<Contender, "id">): string | null {
+    if (!c.think || c.kind === "server" || c.engine?.ctx) return null;
+    return JSON.stringify([c.kind, c.modelFile ?? "", profileKey(c.engine), c.examples ?? 0]);
+  }
+
+  /** The column's model and vision files. */
+  #files(c: Omit<Contender, "id">): [string, string | undefined] {
+    if (c.kind === "files") return [c.modelFile!, c.mmprojFile];
+    const dir = this.#core.model.modelDir();
+    return [join(dir, MODEL_FILES[0].file), join(dir, MODEL_FILES[1].file)];
+  }
+
+  /**
+   * Thinking's context for a column: the largest of THINK_CTXS (and its examples' room) that keeps the model where
+   * the smallest has it, asked of llama-fit-params (a few seconds each). The card's memory should be free of our
+   * engines meanwhile, or the answer is smaller than it could be. Without the tool or a graphics card: THINK_CTX.
+   */
+  async #pickThinkCtx(c: Omit<Contender, "id">, config: ModelConfig): Promise<number> {
+    const extra = (c.examples ?? 0) * EXAMPLE_CTX;
+    const server = await this.engine.serverPath(config);
+    if (!server || !fitTool(server)) return THINK_CTX + extra;
+    const [model, mmproj] = this.#files(c);
+    let best = THINK_CTX + extra;
+    let base: Awaited<ReturnType<typeof fitPreview>> | null = null;
+    for (const n of THINK_CTXS) {
+      const fit = await fitPreview({ server, model, mmproj, ctx: n + extra, profile: c.engine }).catch(
+        () => null,
+      );
+      if (!fit?.devices.length) break; // it failed, or no card: the computer's memory, where the smallest will do
+      if (!base) base = fit;
+      else if (keepsLayout(base, fit)) best = n + extra;
+      else break;
+    }
+    return best;
   }
 
   /**
    * Where a column's model would go with its engine options, without loading it (src/engine-profile.ts): on the
    * graphics chip, in the computer's memory. While an engine of ours runs, the chip's free memory is less by its.
+   * A thinking column's context is picked here when nothing of ours runs (`auto`: "picked"), else when it reads.
    */
   async fit(c: Omit<Contender, "id">) {
     const shaped = this.#shape(c, false);
     if (shaped.kind === "server") throw new Error("a model server starts its own engine");
+    const busy = this.engine.running || this.#core.model.running;
+    const key = this.#thinkKey(shaped);
+    if (key && !busy && !this.#thinkCtxs.has(key))
+      this.#thinkCtxs.set(key, await this.#pickThinkCtx(shaped, this.#config({ id: "", ...shaped })));
+    const auto = key ? (this.#thinkCtxs.has(key) ? "picked" : "later") : null;
     const config = this.#config({ id: "", ...shaped });
     const server = await this.engine.serverPath(config);
     if (!server) throw new Error(msg("notDownloaded"));
-    const dir = this.#core.model.modelDir();
-    const [model, mmproj] =
-      shaped.kind === "files"
-        ? [shaped.modelFile!, shaped.mmprojFile]
-        : MODEL_FILES.slice(0, 2).map((f) => join(dir, f.file));
+    const [model, mmproj] = this.#files(shaped);
     const ctx = config.ctx ?? 12288;
     const fit = await fitPreview({ server, model, mmproj, ctx, profile: shaped.engine });
     const { args, skipped } = profileArgs(shaped.engine, await programFlags(server));
     // guessing ahead takes some card memory, which the preview's program doesn't count
     const mtp = (await mtpArgs(server, model, args)).length > 0;
-    return { ...fit, ctx, skipped, mtp, busy: this.engine.running || this.#core.model.running };
+    return { ...fit, ctx, auto, skipped, mtp, busy };
   }
 
   /**
@@ -633,6 +685,17 @@ export class Showdown {
     this.#core.changed();
     let skipped: string[] = [];
     try {
+      const app = this.#core.model;
+      const thinkKey = this.#thinkKey(c);
+      if (thinkKey && !this.#thinkCtxs.has(thinkKey)) {
+        // thinking's context, picked once for this model and options, with the card's memory free of ours
+        await this.engine.stop();
+        if (app.kind !== "server") {
+          if (app.running) this.#reload = true;
+          await app.stop();
+        }
+        this.#thinkCtxs.set(thinkKey, await this.#pickThinkCtx(c, this.#config(c)));
+      }
       const config = this.#config(c);
       const engine = await this.#engineArgs(c, config);
       skipped = engine.skipped;
@@ -642,7 +705,6 @@ export class Showdown {
         this.engine.config = config;
       }
       // one model in the graphics chip's memory: the app's waits (loaded again when the showdown is done, if it was)
-      const app = this.#core.model;
       if (c.kind !== "server" && app.kind !== "server") {
         if (app.running) this.#reload = true;
         await app.stop();
@@ -684,10 +746,11 @@ export class Showdown {
         promptSecs: number | null,
         inTokens: number | null;
       if (c.think) {
-        // streamed (a long thinking outlasts a plain request's wait), at Qwen's settings for thinking
+        // streamed (a long thinking outlasts a plain request's wait), at Qwen's settings for thinking; no limit on
+        // what it writes but the context's (#pickThinkCtx): it stops when done, when the context is full, or at Stop
         const r = await this.engine.chat(
           pageMessages(jpeg, prompt, examples),
-          { think: true, maxTokens: THINK_TOKENS, onDelta },
+          { think: true, onDelta },
           abort.signal,
         );
         ({ text: raw, thinking, finish, tokens, tps, promptTokens, promptSecs, inTokens } = r);

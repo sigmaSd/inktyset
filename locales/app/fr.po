@@ -2446,3 +2446,11 @@ msgstr "Inconnues de ce moteur, laissées de côté : {list}"
 msgctxt "sdFitCtx"
 msgid "Context: {n} tokens"
 msgstr "Contexte : {n} jetons"
+
+msgctxt "sdFitCtxAuto"
+msgid "Context: {n} tokens, the most that keeps the model where it is. It thinks until it's done or that is full."
+msgstr "Contexte : {n} jetons, le plus qui laisse le modèle où il est. Il réfléchit jusqu'à avoir fini ou que ce soit plein."
+
+msgctxt "sdFitCtxLater"
+msgid "Context: {n} tokens for now. An engine is running: a larger one is tried when it reads, if the model stays where it is."
+msgstr "Contexte : {n} jetons pour l'instant. Un moteur tourne : un plus grand est essayé quand il lit, si le modèle reste où il est."

@@ -379,7 +379,7 @@ export class Model {
    */
   async chat(
     messages: unknown[],
-    opts: { think: boolean; maxTokens: number; onDelta: (d: Delta) => void },
+    opts: { think: boolean; maxTokens?: number; onDelta: (d: Delta) => void },
     signal: AbortSignal,
   ) {
     const url = await this.ensure();
@@ -390,14 +390,14 @@ export class Model {
           ...(this.config.name ? { model: this.config.name } : {}),
           messages,
           stream: true,
-          max_tokens: opts.maxTokens,
+          ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}), // none: until done or the context is full
           temperature: 0.6,
         }
       : {
           messages,
           stream: true,
           stream_options: { include_usage: true }, // how much it wrote, in the last event
-          max_tokens: opts.maxTokens,
+          ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}), // none: until done or the context is full
           // Qwen's advice with thinking; without, steadier than its advice (0.7): the chat's fixes must keep to
           // the change format, and at 0.7 one try in three didn't (tested, 2026-11-13)
           temperature: opts.think ? 0.6 : 0.3,

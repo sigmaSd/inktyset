@@ -278,6 +278,27 @@ export function parseFit(log: string, printed: string): Omit<FitPreview, "vision
   return { devices, host, layers, fitted: printed.trim(), problem: problems.join("\n") };
 }
 
+/** How many more layers may keep experts in the computer's memory for a larger context (keepsLayout). */
+export const MORE_EXPERTS_OFF = 5;
+
+/**
+ * Does a larger context (`fit`) leave the model where a smaller one (`base`) has it: as many layers on the card,
+ * and at most MORE_EXPERTS_OFF more with experts moved to the computer's memory? llama.cpp's `--fit` keeps the
+ * context it's given and moves the model off the card instead (Inkling 2 Mini at 49152 tokens: 1 of 49 layers left
+ * there), so a context is only worth what it doesn't cost the model.
+ */
+export function keepsLayout(
+  base: Pick<FitPreview, "layers" | "problem">,
+  fit: Pick<FitPreview, "layers" | "problem">,
+) {
+  if (fit.problem || base.problem) return false;
+  if (!fit.layers) return true; // all of it where it was asked
+  if (!base.layers) return false; // it all fitted, and now some moves
+  return (
+    fit.layers.total >= base.layers.total && fit.layers.partial <= base.layers.partial + MORE_EXPERTS_OFF
+  );
+}
+
 /** llama-fit-params, beside a llama.cpp server program (null: this engine came without it). */
 export function fitTool(server: string): string | null {
   const f = join(dirname(server), process.platform === "win32" ? "llama-fit-params.exe" : "llama-fit-params");

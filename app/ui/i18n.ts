@@ -591,6 +591,10 @@ export const UI_SOURCE = {
   sdFitNoCard: "No graphics card: all of it in the computer's memory.",
   sdFitSkipped: "Not known to this engine, left out: {list}",
   sdFitCtx: "Context: {n} tokens",
+  sdFitCtxAuto:
+    "Context: {n} tokens, the most that keeps the model where it is. It thinks until it's done or that is full.",
+  sdFitCtxLater:
+    "Context: {n} tokens for now. An engine is running: a larger one is tried when it reads, if the model stays where it is.",
 } satisfies Record<string, Source>;
 
 /** What a translator should know about an entry (comments in the .pot file). */
