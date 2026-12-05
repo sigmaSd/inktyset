@@ -411,6 +411,8 @@ test.skipIf(process.platform === "win32")(
 
 test("showdown: a llamatop column reads through llamatop's gateway (its key from llamatop's settings), and the run it started is stopped after", async () => {
   const { core, lib, page } = await setup("showdown-llamatop");
+  // the reading's preview isn't this test's: without TeX on the computer (CI) it would fetch one
+  core.previewOf = async () => ({ ok: true, err: "", pngs: [] });
   const gw = await fakeGateway(false);
   const userdata = scratch("showdown-llamatop-userdata");
   mkdirSync(join(userdata, "state"), { recursive: true });
