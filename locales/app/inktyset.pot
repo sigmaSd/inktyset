@@ -1650,6 +1650,10 @@ msgctxt "llamatopLoaded"
 msgid "loaded"
 msgstr ""
 
+msgctxt "sdRunRoom"
+msgid "This run's context is {n} tokens, and this column would take about {need}: its reading may stop before the page is written. Give the run a larger context in llamatop."
+msgstr ""
+
 msgctxt "findRuns"
 msgid "Find its runs"
 msgstr ""

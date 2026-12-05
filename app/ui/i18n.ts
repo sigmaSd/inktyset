@@ -376,6 +376,8 @@ export const UI_SOURCE = {
   llamatopPick: "Choose a run",
   llamatopCtx: "{n} tokens",
   llamatopLoaded: "loaded",
+  sdRunRoom:
+    "This run's context is {n} tokens, and this column would take about {need}: its reading may stop before the page is written. Give the run a larger context in llamatop.",
   findRuns: "Find its runs",
   llamatopKeyFound: "llamatop's key was found in its settings.",
   llamatopKeyLabel: "llamatop's gateway key (llamatop → Settings), when Inktyset can't read it itself",

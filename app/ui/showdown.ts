@@ -168,7 +168,10 @@ export function initShowdown(d: Deps) {
   });
   $("#sdAddDialog").addEventListener("click", (e) => void onClick(e));
   $("#sdAddDialog").addEventListener("change", () => addForm());
-  $("#sdExamples").addEventListener("input", () => clampExamples());
+  $("#sdExamples").addEventListener("input", () => {
+    clampExamples();
+    runRoom();
+  });
   $("#sdAddForm").addEventListener("submit", (e) => e.preventDefault()); // Enter in a field: not a reload
   $("#sdcEvery").addEventListener("change", () => drawText());
   addEventListener("resize", () => stickyRows()); // narrower columns: names on more lines
@@ -720,6 +723,20 @@ async function listRuns() {
       return o;
     }),
   );
+  runRoom();
+}
+/**
+ * A llamatop run's context is its own (llamatop sets it): said when it's less than this column would get from our
+ * engine (src/showdown.ts: THINK_CTX or 12288, and EXAMPLE_CTX for each example), so the reading may be cut short.
+ */
+function runRoom() {
+  const note = $("#sdRunRoom");
+  const run = llamatopRuns?.find((r) => r.name === $<HTMLSelectElement>("#sdRun").value);
+  const examples = Number($<HTMLInputElement>("#sdExamples").value) || 0;
+  const need = ($<HTMLInputElement>("#sdThink").checked ? 24576 : 12288) + examples * 8192;
+  note.hidden = !run?.ctx || run.ctx >= need;
+  if (!note.hidden)
+    note.textContent = t("sdRunRoom", { n: run!.ctx.toLocaleString(), need: need.toLocaleString() });
 }
 /** The column being edited ("" when adding one). */
 let editing = "";
@@ -794,6 +811,7 @@ function addForm() {
   $("#sdAddServer").hidden = kind !== "server";
   $("#sdAddLlamatop").hidden = kind !== "llamatop";
   if (kind === "llamatop" && llamatopRuns === null) void listRuns();
+  runRoom();
   $("#sdModelFile").textContent = files.model || t("sdNoFile");
   $("#sdMmprojFile").textContent = files.mmproj || t("sdNoFile");
   const own = $<HTMLInputElement>('#sdAddForm input[name="sdPrompt"]:checked')?.value === "own";

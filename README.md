@@ -36,14 +36,15 @@ pages.
   parser ([KaTeX](https://katex.org)) so that layout doesn't count (`\[` or `$$`, line breaks, `\left(`);
   how many of your formulas it got exactly right; whether it compiles. The diff marks just what the score
   counts, or every difference, layout too.
-- **Every variation:** any model (the built-in one, a `.gguf` llama.cpp runs, a model server on your network),
+- **Every variation:** any model (the built-in one, a `.gguf` llama.cpp runs, a model server on your network,
+  a llamatop run),
   with thinking or without, with its own instructions, or shown some of your checked pages first to see how
   you write.
 - **Timed, and watched:** each reading's time, its prompt's time and speed, its writing speed, its tokens in
   and out. Open a reading while it is made to watch the model think and write.
-- **Tuned for your card:** a column can carry llama.cpp's options (context, prompt batch, KV cache, op offload,
-  load mode, any other), named as the installed engine names them, with a preview of where the model will go
-  (on the graphics card, in the computer's memory) before it loads.
+- **Tuned for your card:** a column can be a [llamatop](https://github.com/sigmaSd/llamatop) run: llama.cpp started with the options you set
+  up for that model (context, batches, cache, what stays in the computer's memory, the llama.cpp build), with a
+  preview of where the model will go before it loads.
 - **Fair:** only checked pages count, and the model your checked text started from is flagged, since it starts
   closer.
 
@@ -69,8 +70,9 @@ by HumynLabs (CC BY 4.0). The readings are the [benchmark](bench/README.md)'s.</
 - **Your instructions:** tell the model about your handwriting or notation ("I write ℝ as \\R"), or edit
   all of its instructions. *Try on some pages* reads a few pages again with them, as versions to compare.
 - **Any model, on your machines:** the built-in Qwen3.5 9B, any vision model llama.cpp runs (a `.gguf` and
-  its `mmproj`), or a model server on your computer or local network (Ollama, LM Studio, llama-server,
-  vLLM). Never a cloud service: Inktyset refuses addresses outside your own network.
+  its `mmproj`), a model server on your computer or local network (Ollama, LM Studio, llama-server,
+  vLLM), or a run of [llamatop](https://github.com/sigmaSd/llamatop), which starts llama.cpp with the options you tuned for that model. Never a
+  cloud service: Inktyset refuses addresses outside your own network.
 - **Stop when you like:** Stop on a page (or Stop all) and it waits, unread, until you ask; a page being
   read again goes back to the text it had.
 - **Fix a picture:** turn it, straighten it or crop it (Edit picture on the page), from the file as it was
@@ -108,23 +110,26 @@ by HumynLabs (CC BY 4.0). The readings are the [benchmark](bench/README.md)'s.</
   resume after an interruption and are checked before use. Already have the model files? Point Inktyset to
   them.
 
-### Faster on AMD cards: ROCm (Linux)
+### Faster on AMD cards: llamatop with a ROCm build (Linux)
 
 On an AMD graphics card, llama.cpp's ROCm build can be faster than the Vulkan engine Inktyset downloads,
 above all with a model larger than the card's memory. On a 16 GB RX 7600 XT with Qwen4 35B, a page took
-about 12–13 s with ROCm, against about 23 s with the built-in Vulkan engine. Inktyset doesn't download it: it's about 1.4 GB, and it
-needs ROCm installed on your system. To use it:
+about 12–13 s with ROCm, against about 23 s with the built-in Vulkan engine. Inktyset doesn't download it: it's
+about 1.4 GB, and it needs ROCm installed on your system. To use it:
 
 1. Install ROCm from your distribution. On Fedora: `sudo dnf install rocm-hip hipblas rocblas`. On other
    systems, see [AMD's instructions](https://rocm.docs.amd.com), and check that
    [your card is supported](https://rocm.docs.amd.com/projects/install-on-linux/en/latest/reference/system-requirements.html).
 2. Download `llama-<version>-bin-ubuntu-rocm-<rocm version>-x64.tar.gz` from
    [llama.cpp's releases](https://github.com/ggml-org/llama.cpp/releases) and unpack it anywhere.
-3. In Settings, set **Your own llama-server** to the full path of `llama-server` in that folder.
+3. In [llamatop](https://github.com/sigmaSd/llamatop), add that `llama-server` as a build, make a run of your model with it, and tune it there
+   (Qwen4 35B on a 16 GB card: an expert cache of 4 GB, batches of 2048, the model file loaded whole).
+4. In Inktyset, Settings → Model and engine: **A llamatop run**, and choose it. Inktyset starts the run on
+   the first page, and stops it when it closes if it started it.
 
-Inktyset then uses that engine and no longer updates it, so download a newer release now and then. To go
-back to the built-in engine, empty the field. The Flatpak can't use ROCm: its sandbox doesn't see the
-system's libraries.
+Without llamatop, **Your own llama-server** in Settings takes that `llama-server` too, started as Inktyset
+starts its own (its options aren't yours to set). Either way, download a newer release now and then. The
+Flatpak can't use ROCm: its sandbox doesn't see the system's libraries.
 
 The installers are not signed: see the [download page](https://sigmasd.github.io/inktyset/) for how to open
 an unsigned app on Windows and macOS.

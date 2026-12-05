@@ -1698,6 +1698,10 @@ msgctxt "llamatopLoaded"
 msgid "loaded"
 msgstr "محمَّل"
 
+msgctxt "sdRunRoom"
+msgid "This run's context is {n} tokens, and this column would take about {need}: its reading may stop before the page is written. Give the run a larger context in llamatop."
+msgstr "سياق إعداد التشغيل هذا {n} رمزًا، وهذا العمود سيأخذ نحو {need}: قد تتوقف قراءته قبل أن تُكتب الصفحة. امنح إعداد التشغيل سياقًا أكبر في llamatop."
+
 msgctxt "findRuns"
 msgid "Find its runs"
 msgstr "البحث عن إعداداته"

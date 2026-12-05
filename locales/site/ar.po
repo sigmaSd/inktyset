@@ -122,8 +122,8 @@ msgstr "<b>كل قراءة محفوظة:</b> أعد قراءة صفحة بتعل
 
 #. Keep the HTML tags (links, <b>, <code>) around the same words
 msgctxt "featModels"
-msgid "<b>Any model, on your machines:</b> the built-in one, any vision model llama.cpp runs, or a model server on your own network (Ollama, LM Studio, vLLM). Never a cloud service."
-msgstr "<b>أي نموذج، على أجهزتك:</b> النموذج المدمج، أو أي نموذج رؤية يشغّله llama.cpp، أو خادم نماذج على شبكتك الخاصة (Ollama وLM Studio وvLLM). ليس خدمة سحابية أبدًا."
+msgid "<b>Any model, on your machines:</b> the built-in one, any vision model llama.cpp runs, a model server on your own network (Ollama, LM Studio, vLLM), or a llamatop run. Never a cloud service."
+msgstr "<b>أي نموذج، على أجهزتك:</b> النموذج المدمج، أو أي نموذج رؤية يشغّله llama.cpp، أو خادم نماذج على شبكتك الخاصة (Ollama وLM Studio وvLLM)، أو إعداد تشغيل من llamatop. ولا خدمة سحابية أبدًا."
 
 #. Keep the HTML tags (links, <b>, <code>) around the same words
 msgctxt "featAppLanguages"
@@ -181,9 +181,10 @@ msgctxt "modelsTuneTitle"
 msgid "Tuned for your card"
 msgstr "مضبوط لبطاقتك"
 
+#. Keep the HTML tags (links, <b>, <code>) around the same words
 msgctxt "modelsTuneText"
-msgid "The engine's options per model (context, batches, cache, what stays in the computer's memory), with a preview of where the model will go before it loads."
-msgstr "خيارات المحرّك لكل نموذج (السياق، والدفعات، والذاكرة المؤقتة، وما يبقى في ذاكرة الحاسوب)، مع معاينة لمكان النموذج قبل تحميله."
+msgid "A column can be a <a href=\"https://github.com/sigmaSd/llamatop\">llamatop</a> run: llama.cpp with the options you set up for that model (context, batches, cache, what stays in the computer's memory), and where it will go before it loads."
+msgstr "يمكن أن يكون العمود إعداد تشغيل من <a href=\"https://github.com/sigmaSd/llamatop\">llamatop</a>: ‏llama.cpp بالخيارات التي ضبطتها لذلك النموذج (السياق والدفعات وذاكرة التخزين المؤقت وما يبقى في ذاكرة الحاسوب)، ومعها أين سيذهب النموذج قبل أن يُحمَّل."
 
 #. Keep the HTML tags (links, <b>, <code>) around the same words
 msgctxt "shotModelsCredit"
