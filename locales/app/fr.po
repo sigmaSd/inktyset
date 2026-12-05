@@ -164,6 +164,22 @@ msgctxt "noModelOnServer"
 msgid "The model server at {url} has no model loaded."
 msgstr "Le serveur de modèles à {url} n'a aucun modèle chargé."
 
+msgctxt "llamatopNotRunning"
+msgid "llamatop's gateway at {url} did not answer: is llamatop running? ({error})"
+msgstr "La passerelle de llamatop à {url} n'a pas répondu : llamatop est-il lancé ? ({error})"
+
+msgctxt "llamatopKey"
+msgid "llamatop refused the key: copy its gateway key (llamatop → Settings) into Inktyset's settings."
+msgstr "llamatop a refusé la clé : copiez la clé de sa passerelle (llamatop → Paramètres) dans les paramètres d'Inktyset."
+
+msgctxt "llamatopNoRun"
+msgid "llamatop has no run named “{name}”."
+msgstr "llamatop n'a pas de configuration nommée « {name} »."
+
+msgctxt "llamatopNoRunChosen"
+msgid "Choose one of llamatop's runs in Settings."
+msgstr "Choisissez une des configurations de llamatop dans les paramètres."
+
 msgctxt "modelWrongSize"
 msgid "{file} is missing or has the wrong size in that folder."
 msgstr "{file} manque dans ce dossier ou n'a pas la bonne taille."
@@ -549,6 +565,10 @@ msgstr "Vous avez choisi un serveur de modèles sur votre propre réseau : indiq
 msgctxt "setupFiles"
 msgid "You chose model files of your own: pick them in Settings, under “Model and engine”. Inktyset's engine runs them, a download needed once."
 msgstr "Vous avez choisi vos propres fichiers de modèle : choisissez-les dans les Paramètres, sous « Modèle et moteur ». Le moteur d'Inktyset les fait tourner ; il se télécharge une seule fois."
+
+msgctxt "setupLlamatop"
+msgid "You chose a llamatop run: choose which in Settings, under “Model and engine”."
+msgstr "Vous avez choisi une configuration de llamatop : choisissez laquelle dans les Paramètres, sous « Modèle et moteur »."
 
 msgctxt "openModelSettings"
 msgid "Open the model settings"
@@ -1602,6 +1622,46 @@ msgctxt "findModels"
 msgid "Find its models"
 msgstr "Trouver ses modèles"
 
+msgctxt "modelLlamatopKind"
+msgid "A llamatop run"
+msgstr "Une configuration de llamatop"
+
+msgctxt "modelLlamatopHelp"
+msgid "llamatop, a separate app, runs llama.cpp the way you set each run up (its build, context, memory…). Inktyset asks the run you choose."
+msgstr "llamatop, une application à part, lance llama.cpp comme vous réglez chaque configuration (sa version, son contexte, sa mémoire…). Inktyset interroge celle que vous choisissez."
+
+msgctxt "llamatopAbout"
+msgid "The run's engine options are llamatop's: change them there. A run that isn't loaded is started by the first page, and stopped when Inktyset closes."
+msgstr "Les options du moteur de la configuration sont celles de llamatop : changez-les là-bas. Une configuration qui n'est pas chargée est lancée par la première page, et arrêtée quand Inktyset se ferme."
+
+msgctxt "llamatopRun"
+msgid "Run"
+msgstr "Configuration"
+
+msgctxt "llamatopPick"
+msgid "Choose a run"
+msgstr "Choisissez une configuration"
+
+msgctxt "llamatopCtx"
+msgid "{n} tokens"
+msgstr "{n} jetons"
+
+msgctxt "llamatopLoaded"
+msgid "loaded"
+msgstr "chargée"
+
+msgctxt "findRuns"
+msgid "Find its runs"
+msgstr "Trouver ses configurations"
+
+msgctxt "llamatopKeyFound"
+msgid "llamatop's key was found in its settings."
+msgstr "La clé de llamatop a été trouvée dans ses paramètres."
+
+msgctxt "llamatopKeyLabel"
+msgid "llamatop's gateway key (llamatop → Settings), when Inktyset can't read it itself"
+msgstr "Clé de la passerelle de llamatop (llamatop → Paramètres), quand Inktyset ne peut pas la lire lui-même"
+
 #. Models offered by the model server
 msgctxt "modelsFound"
 msgid "{n} model found"
@@ -2087,6 +2147,14 @@ msgstr "Un serveur de modèles"
 msgctxt "sdKindServerHelp"
 msgid "On this computer or your local network (Ollama, LM Studio, llama-server…)."
 msgstr "Sur cet ordinateur ou votre réseau local (Ollama, LM Studio, llama-server…)."
+
+msgctxt "sdKindLlamatop"
+msgid "A llamatop run"
+msgstr "Une configuration de llamatop"
+
+msgctxt "sdKindLlamatopHelp"
+msgid "llama.cpp as you set the run up in llamatop: its engine options are there."
+msgstr "llama.cpp comme vous avez réglé la configuration dans llamatop : ses options du moteur sont là-bas."
 
 msgctxt "sdChooseModel"
 msgid "Model…"

@@ -42,7 +42,7 @@ export interface Contender {
   /** files: the model and its vision part. */
   modelFile?: string;
   mmprojFile?: string;
-  /** server: its address, the model there, a key. */
+  /** server: its address, the model there, a key. llamatop: the run's name (`name`; the key is Settings'). */
   url?: string;
   name?: string;
   apiKey?: string;
@@ -133,6 +133,7 @@ export function contenderName(c: Omit<Contender, "id">): string {
     }
     return `${c.name || "model"} · ${host}`;
   }
+  if (c.kind === "llamatop") return `${c.name || "?"} · llamatop`;
   return "Qwen3.5 9B";
 }
 
@@ -140,7 +141,8 @@ export function contenderName(c: Omit<Contender, "id">): string {
 const sameModel = (a: Omit<Contender, "id">, b: Omit<Contender, "id">) =>
   a.kind === b.kind &&
   (a.kind !== "files" || (a.modelFile === b.modelFile && a.mmprojFile === b.mmprojFile)) &&
-  (a.kind !== "server" || (a.url === b.url && (a.name ?? "") === (b.name ?? "")));
+  (a.kind !== "server" || (a.url === b.url && (a.name ?? "") === (b.name ?? ""))) &&
+  (a.kind !== "llamatop" || a.name === b.name);
 
 /** The same model, read the same way, with the same instructions: one column is enough. */
 const sameCombo = (a: Omit<Contender, "id">, b: Omit<Contender, "id">) =>
@@ -226,6 +228,7 @@ export class Showdown {
     const kind = s.modelKind ?? "builtin";
     if (kind === "files") return { kind, modelFile: s.modelFile, mmprojFile: s.mmprojFile };
     if (kind === "server") return { kind, url: s.serverUrl, name: s.serverModel, apiKey: s.serverKey };
+    if (kind === "llamatop") return { kind, name: s.llamatopRun };
     return { kind };
   }
 
@@ -238,15 +241,17 @@ export class Showdown {
     if (c.kind === "files" && checkFiles && !(existsSync(c.modelFile!) && existsSync(c.mmprojFile!)))
       throw new Error(msg("showdownFilesNeeded"));
     if (c.kind === "server" && !c.url?.trim()) throw new Error(msg("showdownUrlNeeded"));
+    if (c.kind === "llamatop" && !c.name?.trim()) throw new Error(msg("llamatopNoRunChosen"));
     const prompt = c.prompt?.trim();
     const examples = Math.max(0, Math.round(Number(c.examples) || 0));
-    const engine = c.kind === "server" ? undefined : cleanProfile(c.engine);
+    const engine = c.kind === "server" || c.kind === "llamatop" ? undefined : cleanProfile(c.engine);
     return {
       kind: c.kind,
       ...(c.kind === "files" ? { modelFile: c.modelFile, mmprojFile: c.mmprojFile } : {}),
       ...(c.kind === "server"
         ? { url: c.url!.trim(), name: c.name?.trim() || undefined, apiKey: c.apiKey || undefined }
         : {}),
+      ...(c.kind === "llamatop" ? { name: c.name!.trim() } : {}),
       think: !!c.think,
       ...(prompt ? { prompt } : {}),
       ...(examples ? { examples } : {}),
@@ -362,6 +367,7 @@ export class Showdown {
       ...(c.kind === "server"
         ? { serverUrl: c.url, serverModel: c.name ?? "", serverKey: c.apiKey ?? "" }
         : {}),
+      ...(c.kind === "llamatop" ? { llamatopRun: c.name } : {}),
       ...(c.prompt ? { prompt: c.prompt, instructions: "" } : {}),
     });
   }
@@ -553,7 +559,8 @@ export class Showdown {
 
   /** The app's model is about to read: the graphics chip is its own again. */
   release() {
-    if (this.engine.running) this.engine.stop();
+    // (a llamatop run is not ours to run, but stop() gives it back if a column's reading started it)
+    if (this.engine.running || this.engine.kind === "llamatop") void this.engine.stop();
     this.#inEngine = "";
   }
 
@@ -567,16 +574,18 @@ export class Showdown {
       mmprojFile: c.mmprojFile,
       url: c.url,
       name: c.name,
-      apiKey: c.apiKey,
-      ...(c.engine?.ctx
-        ? { ctx: c.engine.ctx }
-        : c.think || c.examples
-          ? {
-              ctx:
-                this.#thinkCtxs.get(this.#thinkKey(c) ?? "") ??
-                (c.think ? THINK_CTX : 12288) + (c.examples ?? 0) * EXAMPLE_CTX,
-            }
-          : {}),
+      apiKey: c.kind === "llamatop" ? s.llamatopKey : c.apiKey,
+      ...(c.kind === "llamatop"
+        ? {}
+        : c.engine?.ctx
+          ? { ctx: c.engine.ctx }
+          : c.think || c.examples
+            ? {
+                ctx:
+                  this.#thinkCtxs.get(this.#thinkKey(c) ?? "") ??
+                  (c.think ? THINK_CTX : 12288) + (c.examples ?? 0) * EXAMPLE_CTX,
+              }
+            : {}),
     };
   }
 

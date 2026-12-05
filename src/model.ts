@@ -1,9 +1,11 @@
-// The engine that reads the pages. Three kinds, chosen in Settings:
+// The engine that reads the pages. Four kinds, chosen in Settings:
 //   builtin  llama.cpp's server with the downloaded Qwen3.5 9B (components/model, or the same files in a folder
 //            chosen in the settings), on a free port of 127.0.0.1, started by Inktyset and stopped with it
 //   files    the same server with any vision model llama.cpp runs: a .gguf and its mmproj .gguf
 //   server   a model server already running on this computer or the local network (Ollama, LM Studio,
 //            llama-server, vLLM…), through its OpenAI-style API. Never a cloud service: src/local.ts.
+//   llamatop a run of llamatop's (src/llamatop.ts), which sets the engine up its own way: asked as our own engine
+//            is (thinking off, its sampling), through llamatop's gateway, which starts the run when asked.
 // The server program is the package's own (the Flatpak's) or the downloaded one (components/engine), unless a path
 // is set in the settings.
 
@@ -15,13 +17,14 @@ import { readFile, stat, unlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { basename, join } from "node:path";
 import { dirOf, MODEL_FILES, programPath } from "./components.ts";
-import { effortOff } from "./gguf.ts";
+import { effortOff, templateEffortOff } from "./gguf.ts";
 import { mtpArgs, noMtp } from "./engine-profile.ts";
+import * as llamatop from "./llamatop.ts";
 import { checkLocalUrl } from "./local.ts";
 
 export type ModelStatus = "missing" | "stopped" | "starting" | "ready" | "error";
 
-export type ModelKind = "builtin" | "files" | "server";
+export type ModelKind = "builtin" | "files" | "server" | "llamatop";
 
 export interface ModelConfig {
   kind?: ModelKind;
@@ -32,7 +35,10 @@ export interface ModelConfig {
   /** files: the model and its vision part. */
   modelFile?: string;
   mmprojFile?: string;
-  /** server: its address, the model to use there (empty: the server's own), and a key if it needs one. */
+  /**
+   * server: its address, the model to use there (empty: the server's own), and a key if it needs one. llamatop: the
+   * run's name, and the gateway's address and key when not llamatop's own (src/llamatop.ts gateway).
+   */
   url?: string;
   name?: string;
   apiKey?: string;
@@ -92,6 +98,9 @@ export class Model {
   /** How the model's chat template says "don't think" (src/gguf.ts effortOff): "none", or Qwen4's "off". */
   #noThinking: "off" | "none" = "none";
   #starting: Promise<void> | null = null;
+  /** llamatop: its gateway, and whether the run was started by our asking (then stopped by stop()). */
+  #gateway: llamatop.Gateway | null = null;
+  #startedRun = false;
   /** Only Inktyset may use the engine (a web page could otherwise reach 127.0.0.1). */
   readonly #key = randomBytes(24).toString("hex");
   readonly #base: string;
@@ -116,6 +125,7 @@ export class Model {
       }
       return `${this.config.name || "model"} · ${host}`;
     }
+    if (this.kind === "llamatop") return `${this.config.name || "?"} · llamatop`;
     return "Qwen3.5 9B";
   }
 
@@ -145,6 +155,7 @@ export class Model {
   /** Are the model files there, at the right size? (Their checksums were checked when they arrived.) */
   async modelReady(): Promise<boolean> {
     if (this.kind === "server") return !!this.config.url;
+    if (this.kind === "llamatop") return !!this.config.name;
     if (this.kind === "files")
       return (
         !!this.config.modelFile &&
@@ -160,16 +171,16 @@ export class Model {
   }
 
   async missing(): Promise<{ engine: boolean; model: boolean }> {
-    // a model server needs no engine of ours
+    // a model server, or llamatop, needs no engine of ours
     return {
-      engine: this.kind !== "server" && !(await this.serverPath()),
+      engine: this.kind !== "server" && this.kind !== "llamatop" && !(await this.serverPath()),
       model: !(await this.modelReady()),
     };
   }
 
   /** Start the server (once), and wait until it has loaded the model. */
   async ensure(): Promise<string> {
-    if (this.status === "ready" && (this.#proc || (this.kind === "server" && this.#url))) return this.#url;
+    if (this.status === "ready" && (this.#proc || (!this.ownEngine && this.#url))) return this.#url;
     this.#starting ??= this.#start().finally(() => (this.#starting = null));
     await this.#starting;
     return this.#url;
@@ -177,6 +188,7 @@ export class Model {
 
   async #start(): Promise<void> {
     if (this.kind === "server") return await this.#connect();
+    if (this.kind === "llamatop") return await this.#connectLlamatop();
     const bin = await this.serverPath();
     if (!bin || !(await this.modelReady())) {
       this.#set("missing", msg("notDownloaded"));
@@ -292,8 +304,37 @@ export class Model {
     this.#set("ready");
   }
 
+  /**
+   * A run of llamatop's: listed by its gateway, then asked for its chat template (which starts it, if it isn't
+   * running: the wait for it to load is here, not in the first page's).
+   */
+  async #connectLlamatop() {
+    const name = this.config.name ?? "";
+    this.#set("starting");
+    try {
+      if (!name) throw new Error(msg("llamatopNoRunChosen"));
+      const gw = await llamatop.gateway({ url: this.config.url, key: this.config.apiKey });
+      const run = (await llamatop.runs(gw)).find((r) => r.name === name);
+      if (!run) throw new Error(msg("llamatopNoRun", { name }));
+      this.#gateway = gw;
+      this.#startedRun = !run.ready;
+      this.#noThinking = templateEffortOff(await llamatop.chatTemplate(gw, name));
+      this.#url = gw.url;
+    } catch (e) {
+      this.#set("error", (e as Error).message);
+      throw e;
+    }
+    this.#set("ready");
+  }
+
+  /** The engine is ours to start (built-in, model files), not another program's (a server, llamatop). */
+  get ownEngine() {
+    return this.kind !== "server" && this.kind !== "llamatop";
+  }
+
   #headers(): Record<string, string> {
-    const key = this.kind === "server" ? this.config.apiKey : this.#key;
+    const key =
+      this.kind === "server" ? this.config.apiKey : this.kind === "llamatop" ? this.#gateway?.key : this.#key;
     return { "content-type": "application/json", ...(key ? { authorization: `Bearer ${key}` } : {}) };
   }
 
@@ -362,6 +403,7 @@ export class Model {
           max_tokens: 4096,
         }
       : {
+          ...(this.kind === "llamatop" ? { model: this.config.name } : {}), // the run, for llamatop's gateway
           messages,
           stream: true,
           stream_options: { include_usage: true }, // how much it read and wrote, in the last event
@@ -398,6 +440,7 @@ export class Model {
           temperature: 0.6,
         }
       : {
+          ...(this.kind === "llamatop" ? { model: this.config.name } : {}),
           messages,
           stream: true,
           stream_options: { include_usage: true }, // how much it wrote, in the last event
@@ -435,13 +478,21 @@ export class Model {
     return !!this.#proc;
   }
 
-  /** Stop our engine; settles once it has exited (its memory free). The next engine started waits for it anyway. */
+  /**
+   * Stop our engine; settles once it has exited (its memory free). The next engine started waits for it anyway. A
+   * llamatop run is stopped only if our asking started it: one the user had running stays.
+   */
   stop(): Promise<void> {
     const p = this.#proc;
     this.#proc = null;
     void unlink(this.#pidFile()).catch(() => {});
     this.#url = "";
     this.status = "stopped";
+    const gw = this.#gateway,
+      started = this.#startedRun;
+    this.#gateway = null;
+    this.#startedRun = false;
+    if (gw && started && this.config.name) return llamatop.unload(gw, this.config.name);
     return p ? ended(p) : Promise.resolve();
   }
 }

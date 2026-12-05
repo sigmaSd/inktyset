@@ -164,6 +164,22 @@ msgctxt "noModelOnServer"
 msgid "The model server at {url} has no model loaded."
 msgstr ""
 
+msgctxt "llamatopNotRunning"
+msgid "llamatop's gateway at {url} did not answer: is llamatop running? ({error})"
+msgstr ""
+
+msgctxt "llamatopKey"
+msgid "llamatop refused the key: copy its gateway key (llamatop → Settings) into Inktyset's settings."
+msgstr ""
+
+msgctxt "llamatopNoRun"
+msgid "llamatop has no run named “{name}”."
+msgstr ""
+
+msgctxt "llamatopNoRunChosen"
+msgid "Choose one of llamatop's runs in Settings."
+msgstr ""
+
 msgctxt "modelWrongSize"
 msgid "{file} is missing or has the wrong size in that folder."
 msgstr ""
@@ -548,6 +564,10 @@ msgstr ""
 
 msgctxt "setupFiles"
 msgid "You chose model files of your own: pick them in Settings, under “Model and engine”. Inktyset's engine runs them, a download needed once."
+msgstr ""
+
+msgctxt "setupLlamatop"
+msgid "You chose a llamatop run: choose which in Settings, under “Model and engine”."
 msgstr ""
 
 msgctxt "openModelSettings"
@@ -1602,6 +1622,46 @@ msgctxt "findModels"
 msgid "Find its models"
 msgstr ""
 
+msgctxt "modelLlamatopKind"
+msgid "A llamatop run"
+msgstr ""
+
+msgctxt "modelLlamatopHelp"
+msgid "llamatop, a separate app, runs llama.cpp the way you set each run up (its build, context, memory…). Inktyset asks the run you choose."
+msgstr ""
+
+msgctxt "llamatopAbout"
+msgid "The run's engine options are llamatop's: change them there. A run that isn't loaded is started by the first page, and stopped when Inktyset closes."
+msgstr ""
+
+msgctxt "llamatopRun"
+msgid "Run"
+msgstr ""
+
+msgctxt "llamatopPick"
+msgid "Choose a run"
+msgstr ""
+
+msgctxt "llamatopCtx"
+msgid "{n} tokens"
+msgstr ""
+
+msgctxt "llamatopLoaded"
+msgid "loaded"
+msgstr ""
+
+msgctxt "findRuns"
+msgid "Find its runs"
+msgstr ""
+
+msgctxt "llamatopKeyFound"
+msgid "llamatop's key was found in its settings."
+msgstr ""
+
+msgctxt "llamatopKeyLabel"
+msgid "llamatop's gateway key (llamatop → Settings), when Inktyset can't read it itself"
+msgstr ""
+
 #. Models offered by the model server
 msgctxt "modelsFound"
 msgid "{n} model found"
@@ -2086,6 +2146,14 @@ msgstr ""
 
 msgctxt "sdKindServerHelp"
 msgid "On this computer or your local network (Ollama, LM Studio, llama-server…)."
+msgstr ""
+
+msgctxt "sdKindLlamatop"
+msgid "A llamatop run"
+msgstr ""
+
+msgctxt "sdKindLlamatopHelp"
+msgid "llama.cpp as you set the run up in llamatop: its engine options are there."
 msgstr ""
 
 msgctxt "sdChooseModel"

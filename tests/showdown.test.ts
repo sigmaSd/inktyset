@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { fakeEngine } from "./_engine.ts";
+import { fakeGateway } from "./_gateway.ts";
 import { scratch } from "./_env.ts";
 import { MODEL_FILES } from "../src/components.ts";
 import { Core } from "../src/core.ts";
@@ -436,3 +437,34 @@ test.skipIf(process.platform === "win32")(
     expect((await said())[mtp]).toBe(false);
   },
 );
+
+test("showdown: a llamatop column reads through llamatop's gateway (its key from llamatop's settings), and the run it started is stopped after", async () => {
+  const { core, lib, page } = await setup("showdown-llamatop");
+  const gw = await fakeGateway(false);
+  const userdata = scratch("showdown-llamatop-userdata");
+  mkdirSync(join(userdata, "state"), { recursive: true });
+  writeFileSync(
+    join(userdata, "state", "settings.json"),
+    JSON.stringify({ gatewayPort: Number(new URL(gw.url).port), gatewayKey: "gw" }),
+  );
+  const before = process.env.LLAMATOP_USERDATA;
+  process.env.LLAMATOP_USERDATA = userdata;
+  try {
+    const sd = core.showdown;
+    await expect(sd.add({ kind: "llamatop", think: false })).rejects.toThrow(/Choose one of llamatop's runs/);
+    const id = await sd.add({ kind: "llamatop", name: "qwen4", think: false });
+    expect(await sd.add({ kind: "llamatop", name: "qwen4", think: false })).toBe(id); // the same run: kept once
+    await sd.run({ lib, contender: id, page });
+    expect((await sd.text(lib, id, page)).trim()).toBe("$x$");
+    expect(gw.asked[0]).toMatchObject({ model: "qwen4", chat_template_kwargs: { reasoning_effort: "off" } });
+    for (let i = 0; i < 50 && !gw.unloaded.length; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(gw.unloaded).toEqual(["qwen4"]); // nothing more to read: the run it started is given back
+    // Use: the app reads with that run from now on
+    await sd.use(id);
+    expect(core.settings).toMatchObject({ modelKind: "llamatop", llamatopRun: "qwen4" });
+  } finally {
+    if (before === undefined) delete process.env.LLAMATOP_USERDATA;
+    else process.env.LLAMATOP_USERDATA = before;
+    gw.close();
+  }
+});

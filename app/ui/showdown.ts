@@ -41,7 +41,7 @@ interface Cell {
 }
 interface Contender {
   id: string;
-  kind: "builtin" | "files" | "server";
+  kind: "builtin" | "files" | "server" | "llamatop";
   name: string;
   think: boolean;
   file: string;
@@ -708,6 +708,32 @@ function step(by: number) {
 // ---------------------------------------------------------------- adding a model
 
 const files = { model: "", mmproj: "" };
+/** llamatop's runs, asked when its choice is shown (null: not asked since the form opened); the one chosen. */
+let llamatopRuns: { name: string; ready: boolean; ctx: number }[] | null = null;
+let runChosen = "";
+async function listRuns() {
+  const box = $<HTMLSelectElement>("#sdRun");
+  try {
+    llamatopRuns = ((await deps.api("/api/llamatop/runs", {})) as { runs: NonNullable<typeof llamatopRuns> })
+      .runs;
+    $("#sdRunErr").textContent = "";
+  } catch (e) {
+    llamatopRuns = [];
+    $("#sdRunErr").textContent = (e as Error).message;
+  }
+  const names = llamatopRuns.map((r) => r.name);
+  const pick = runChosen || box.value;
+  box.replaceChildren(
+    ...[...(pick && !names.includes(pick) ? [pick] : []), ...names].map((n) => {
+      const r = llamatopRuns!.find((x) => x.name === n);
+      const o = document.createElement("option");
+      o.value = n;
+      o.textContent = r?.ctx ? `${n} · ${t("llamatopCtx", { n: r.ctx.toLocaleString() })}` : n;
+      o.selected = n === pick;
+      return o;
+    }),
+  );
+}
 /** The column being edited ("" when adding one). */
 let editing = "";
 function openAdd(c?: Contender) {
@@ -716,6 +742,8 @@ function openAdd(c?: Contender) {
   files.mmproj = c?.mmprojFile ?? "";
   const f = $<HTMLFormElement>("#sdAddForm");
   f.reset();
+  llamatopRuns = null; // asked again: runs come and go in llamatop
+  runChosen = "";
   $("#sdAddTitle").textContent = t(c ? "sdEditHead" : "sdAddHead");
   $("#sdAddGo").textContent = t(c ? "sdSave" : "sdAddOnly");
   $("#sdEditNote").hidden = !c;
@@ -723,6 +751,7 @@ function openAdd(c?: Contender) {
     $<HTMLInputElement>(`#sdAddForm input[name="kind"][value="${c.kind}"]`).checked = true;
     $<HTMLInputElement>("#sdUrl").value = c.url;
     $<HTMLInputElement>("#sdName").value = c.model;
+    runChosen = c.kind === "llamatop" ? c.model : "";
     $<HTMLInputElement>("#sdThink").checked = c.think;
     $<HTMLInputElement>("#sdExamples").value = String(c.examples);
     const e = c.engine ?? {};
@@ -797,11 +826,11 @@ function formColumn() {
     modelFile: files.model,
     mmprojFile: files.mmproj,
     url: val("#sdUrl"),
-    name: val("#sdName"),
+    name: kind === "llamatop" ? $<HTMLSelectElement>("#sdRun").value : val("#sdName"),
     apiKey: val("#sdKey"),
     think: $<HTMLInputElement>("#sdThink").checked,
     examples: Number($<HTMLInputElement>("#sdExamples").value),
-    engine: kind === "server" ? undefined : formProfile(),
+    engine: kind === "server" || kind === "llamatop" ? undefined : formProfile(),
   };
 }
 
@@ -826,6 +855,7 @@ function scheduleFit() {
   const ready =
     $<HTMLDetailsElement>("#sdEngine").open &&
     col.kind !== "server" &&
+    col.kind !== "llamatop" &&
     (col.kind !== "files" || (col.modelFile && col.mmprojFile));
   if (!ready) return;
   // what decides where it goes (not the instructions, nor the name)
@@ -920,7 +950,9 @@ function addForm() {
     "builtin") as Contender["kind"];
   $("#sdAddFiles").hidden = kind !== "files";
   $("#sdAddServer").hidden = kind !== "server";
-  $("#sdEngine").hidden = kind === "server"; // its own engine: not ours to start
+  $("#sdAddLlamatop").hidden = kind !== "llamatop";
+  if (kind === "llamatop" && llamatopRuns === null) void listRuns();
+  $("#sdEngine").hidden = kind === "server" || kind === "llamatop"; // its own engine: not ours to start
   scheduleFit();
   $("#sdModelFile").textContent = files.model || t("sdNoFile");
   $("#sdMmprojFile").textContent = files.mmproj || t("sdNoFile");

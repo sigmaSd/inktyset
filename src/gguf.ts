@@ -120,6 +120,13 @@ export async function ggufSettings(file: string): Promise<Map<string, Value>> {
   }
 }
 
+/** effortOff, from the chat template's text (a llamatop run's, from its server's /props). */
+export function templateEffortOff(template: string): "off" | "none" {
+  // "reasoning_effort not in ('xhigh', 'high', 'low', 'off')"
+  const listed = /reasoning_effort\b[^\n]*?not in\s*\(([^)]*)\)/.exec(template)?.[1] ?? "";
+  return /'off'/.test(listed) && !/'none'/.test(listed) ? "off" : "none";
+}
+
 const efforts = new Map<string, Promise<"off" | "none">>();
 
 /**
@@ -134,12 +141,7 @@ export async function effortOff(file: string): Promise<"off" | "none"> {
   let e = efforts.get(key);
   if (!e) {
     e = ggufSettings(file).then(
-      (s) => {
-        const template = String(s.get("tokenizer.chat_template") ?? "");
-        // "reasoning_effort not in ('xhigh', 'high', 'low', 'off')"
-        const listed = /reasoning_effort\b[^\n]*?not in\s*\(([^)]*)\)/.exec(template)?.[1] ?? "";
-        return /'off'/.test(listed) && !/'none'/.test(listed) ? "off" : "none";
-      },
+      (s) => templateEffortOff(String(s.get("tokenizer.chat_template") ?? "")),
       () => "none" as const,
     );
     efforts.set(key, e);

@@ -13,8 +13,9 @@ import { bundled, sizeOf, supported } from "./components.ts";
 import { currentLang, msg, nativeName } from "./i18n.ts";
 import { type Core, DEFAULT_PROMPT } from "./core.ts";
 import type { EngineProfile } from "./engine-profile.ts";
-import { Model } from "./model.ts";
+import { Model, type ModelKind } from "./model.ts";
 import { CSP, guard, newSecret } from "./guard.ts";
+import * as llamatop from "./llamatop.ts";
 import { checkLocalUrl } from "./local.ts";
 import type { Page } from "./library.ts";
 import { latexToTypst } from "./convert.ts";
@@ -253,12 +254,14 @@ export async function serve(core: Core, uiDir: string): Promise<Served> {
       text("instructions", 4000);
       text("prompt", 20000);
       if (body.modelKind !== undefined) {
-        if (!["builtin", "files", "server"].includes(String(body.modelKind)))
+        if (!["builtin", "files", "server", "llamatop"].includes(String(body.modelKind)))
           throw new Error("unknown model kind");
         machine.modelKind = String(body.modelKind);
       }
       text("serverModel", 200);
       text("serverKey", 400);
+      text("llamatopRun", 200);
+      text("llamatopKey", 400);
       if (body.serverUrl !== undefined) {
         const url = String(body.serverUrl).trim();
         if (url) await checkLocalUrl(url); // src/local.ts: never a cloud service
@@ -296,6 +299,11 @@ export async function serve(core: Core, uiDir: string): Promise<Served> {
       void core.chooseModelFile(which);
       return { ok: true };
     }
+    if (path === "/api/llamatop/runs") {
+      // llamatop's runs, to choose one; the key typed (not saved yet) before the one saved and llamatop's own
+      const gw = await llamatop.gateway({ key: String(body.key ?? "") || core.settings.llamatopKey });
+      return { runs: await llamatop.runs(gw), keyFound: gw.keyFound };
+    }
     if (path === "/api/model/list")
       return { models: await Model.listModels(String(body.url ?? ""), String(body.key ?? "") || undefined) };
     if (path === "/api/trial") {
@@ -306,8 +314,8 @@ export async function serve(core: Core, uiDir: string): Promise<Served> {
     if (path === "/api/trial/cancel") return (core.cancelTrials(), { ok: true });
     // compare models (src/showdown.ts)
     if (path === "/api/showdown/add" || path === "/api/showdown/edit" || path === "/api/showdown/fit") {
-      const kind = String(body.kind);
-      if (kind !== "builtin" && kind !== "files" && kind !== "server") throw new Error("unknown kind");
+      const kind = String(body.kind) as ModelKind;
+      if (!["builtin", "files", "server", "llamatop"].includes(kind)) throw new Error("unknown kind");
       const str = (k: string) => (typeof body[k] === "string" ? (body[k] as string) : undefined);
       const column = {
         kind,

@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { expect, test } from "vite-plus/test";
 import { scratch } from "./_env.ts";
+import { fakeGateway } from "./_gateway.ts";
 import { type Delta, Model } from "../src/model.ts";
 
 /**
@@ -87,5 +88,44 @@ test("a server that ignores the stream and answers at once is read all the same"
     expect(r).toMatchObject({ text: "$x$", finish: "stop", tokens: 3, inTokens: 50, promptSecs: null });
   } finally {
     srv.close();
+  }
+});
+
+test("a llamatop run reads as our engine does, its thinking turned off its template's way, and is stopped only if we started it", async () => {
+  const gw = await fakeGateway(false);
+  try {
+    const model = new Model(scratch("model-llamatop"), () => {});
+    model.config = { kind: "llamatop", name: "qwen4", url: gw.url, apiKey: "gw" };
+    expect(model.label()).toBe("qwen4 · llamatop");
+    expect(await model.missing()).toEqual({ engine: false, model: false });
+    const r = await model.read(Buffer.from("page"), "Read it.", new AbortController().signal);
+    expect(r.text).toBe("$x$");
+    expect(gw.asked[0]).toMatchObject({
+      model: "qwen4",
+      temperature: 0,
+      top_k: 1,
+      chat_template_kwargs: { enable_thinking: false, reasoning_effort: "off" },
+    });
+    await model.stop(); // it wasn't loaded: our asking started it
+    expect(gw.unloaded).toEqual(["qwen4"]);
+  } finally {
+    gw.close();
+  }
+
+  const up = await fakeGateway(true);
+  try {
+    const model = new Model(scratch("model-llamatop-up"), () => {});
+    model.config = { kind: "llamatop", name: "qwen4", url: up.url, apiKey: "gw" };
+    await model.read(Buffer.from("page"), "Read it.", new AbortController().signal);
+    await model.stop(); // the user's, loaded before: it stays
+    expect(up.unloaded).toEqual([]);
+
+    // a run llamatop doesn't have, a wrong key: said
+    model.config = { kind: "llamatop", name: "nope", url: up.url, apiKey: "gw" };
+    await expect(model.ensure()).rejects.toThrow(/no run named/);
+    model.config = { kind: "llamatop", name: "qwen4", url: up.url, apiKey: "wrong" };
+    await expect(model.ensure()).rejects.toThrow(/refused the key/);
+  } finally {
+    up.close();
   }
 });

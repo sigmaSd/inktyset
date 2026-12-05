@@ -130,6 +130,11 @@ export const CORE_SOURCE = {
   modelFileMissing: "The model file is not there any more: {file}",
   serverNoAnswer: "The model server at {url} did not answer: {error}",
   noModelOnServer: "The model server at {url} has no model loaded.",
+  llamatopNotRunning: "llamatop's gateway at {url} did not answer: is llamatop running? ({error})",
+  llamatopKey:
+    "llamatop refused the key: copy its gateway key (llamatop → Settings) into Inktyset's settings.",
+  llamatopNoRun: "llamatop has no run named “{name}”.",
+  llamatopNoRunChosen: "Choose one of llamatop's runs in Settings.",
   modelWrongSize: "{file} is missing or has the wrong size in that folder.",
   modelWrongSum: "{file} in that folder is not the expected file (checksum differs).",
   chooseModelFile: "The model (.gguf)",

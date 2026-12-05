@@ -172,6 +172,22 @@ msgctxt "noModelOnServer"
 msgid "The model server at {url} has no model loaded."
 msgstr "لا يوجد نموذج محمَّل على خادم النماذج في {url}."
 
+msgctxt "llamatopNotRunning"
+msgid "llamatop's gateway at {url} did not answer: is llamatop running? ({error})"
+msgstr "لم تُجب بوابة llamatop على {url}: هل llamatop قيد التشغيل؟ ({error})"
+
+msgctxt "llamatopKey"
+msgid "llamatop refused the key: copy its gateway key (llamatop → Settings) into Inktyset's settings."
+msgstr "رفض llamatop المفتاح: انسخ مفتاح بوابته (llamatop ← الإعدادات) إلى إعدادات Inktyset."
+
+msgctxt "llamatopNoRun"
+msgid "llamatop has no run named “{name}”."
+msgstr "ليس لدى llamatop إعداد تشغيل باسم «{name}»."
+
+msgctxt "llamatopNoRunChosen"
+msgid "Choose one of llamatop's runs in Settings."
+msgstr "اختر أحد إعدادات تشغيل llamatop في الإعدادات."
+
 msgctxt "modelWrongSize"
 msgid "{file} is missing or has the wrong size in that folder."
 msgstr "{file} مفقود في ذلك المجلد أو حجمه غير صحيح."
@@ -573,6 +589,10 @@ msgstr "اخترت خادم نماذج على شبكتك الخاصة: أدخل 
 msgctxt "setupFiles"
 msgid "You chose model files of your own: pick them in Settings, under “Model and engine”. Inktyset's engine runs them, a download needed once."
 msgstr "اخترت ملفات نموذج خاصة بك: اخترها في الإعدادات، تحت «النموذج والمحرّك». محرّك Inktyset هو الذي يشغّلها، ويُنزَّل مرة واحدة."
+
+msgctxt "setupLlamatop"
+msgid "You chose a llamatop run: choose which in Settings, under “Model and engine”."
+msgstr "اخترت إعداد تشغيل من llamatop: اختر أيّها في الإعدادات، تحت «النموذج والمحرّك»."
 
 msgctxt "openModelSettings"
 msgid "Open the model settings"
@@ -1650,6 +1670,46 @@ msgctxt "findModels"
 msgid "Find its models"
 msgstr "البحث عن نماذجه"
 
+msgctxt "modelLlamatopKind"
+msgid "A llamatop run"
+msgstr "إعداد تشغيل من llamatop"
+
+msgctxt "modelLlamatopHelp"
+msgid "llamatop, a separate app, runs llama.cpp the way you set each run up (its build, context, memory…). Inktyset asks the run you choose."
+msgstr "llamatop تطبيق مستقل يشغّل llama.cpp كما تضبط كل إعداد تشغيل (نسخته وسياقه وذاكرته…). يسأل Inktyset الإعداد الذي تختاره."
+
+msgctxt "llamatopAbout"
+msgid "The run's engine options are llamatop's: change them there. A run that isn't loaded is started by the first page, and stopped when Inktyset closes."
+msgstr "خيارات محرّك هذا الإعداد هي خيارات llamatop: غيّرها هناك. الإعداد غير المحمَّل تشغّله الصفحة الأولى، ويُوقَف عند إغلاق Inktyset."
+
+msgctxt "llamatopRun"
+msgid "Run"
+msgstr "إعداد التشغيل"
+
+msgctxt "llamatopPick"
+msgid "Choose a run"
+msgstr "اختر إعداد تشغيل"
+
+msgctxt "llamatopCtx"
+msgid "{n} tokens"
+msgstr "{n} رمز"
+
+msgctxt "llamatopLoaded"
+msgid "loaded"
+msgstr "محمَّل"
+
+msgctxt "findRuns"
+msgid "Find its runs"
+msgstr "البحث عن إعداداته"
+
+msgctxt "llamatopKeyFound"
+msgid "llamatop's key was found in its settings."
+msgstr "وُجد مفتاح llamatop في إعداداته."
+
+msgctxt "llamatopKeyLabel"
+msgid "llamatop's gateway key (llamatop → Settings), when Inktyset can't read it itself"
+msgstr "مفتاح بوابة llamatop (llamatop ← الإعدادات)، حين لا يستطيع Inktyset قراءته بنفسه"
+
 #. Models offered by the model server
 msgctxt "modelsFound"
 msgid "{n} model found"
@@ -2179,6 +2239,14 @@ msgstr "خادم نماذج"
 msgctxt "sdKindServerHelp"
 msgid "On this computer or your local network (Ollama, LM Studio, llama-server…)."
 msgstr "على هذا الحاسوب أو على شبكتك المحلية (Ollama وLM Studio وllama-server…)."
+
+msgctxt "sdKindLlamatop"
+msgid "A llamatop run"
+msgstr "إعداد تشغيل من llamatop"
+
+msgctxt "sdKindLlamatopHelp"
+msgid "llama.cpp as you set the run up in llamatop: its engine options are there."
+msgstr "llama.cpp كما ضبطت إعداد التشغيل في llamatop: خيارات محرّكه هناك."
 
 msgctxt "sdChooseModel"
 msgid "Model…"

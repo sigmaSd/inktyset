@@ -95,13 +95,16 @@ export interface Settings {
   instructions?: string;
   /** The whole instructions, when the user changed them (empty: Inktyset's own, pipeline.ts PROMPT). */
   prompt?: string;
-  /** What reads the pages (src/model.ts): the built-in model, other model files, or a local server. */
+  /** What reads the pages (src/model.ts): the built-in model, other model files, a local server, or llamatop. */
   modelKind?: ModelKind;
   modelFile?: string;
   mmprojFile?: string;
   serverUrl?: string;
   serverModel?: string;
   serverKey?: string;
+  /** A llamatop run (src/llamatop.ts), and its gateway's key when llamatop's settings can't be read (the Flatpak). */
+  llamatopRun?: string;
+  llamatopKey?: string;
   /** The pages folder, when the user chose one (src/folders.ts); read by the shell before starting. */
   folder?: string;
   /** The session open when Inktyset last closed ("" or none: the first one). */
@@ -293,9 +296,9 @@ export class Core {
       modelDir: s.modelDir,
       modelFile: s.modelFile,
       mmprojFile: s.mmprojFile,
-      url: s.serverUrl,
-      name: s.serverModel,
-      apiKey: s.serverKey,
+      ...(s.modelKind === "llamatop"
+        ? { name: s.llamatopRun, apiKey: s.llamatopKey }
+        : { url: s.serverUrl, name: s.serverModel, apiKey: s.serverKey }),
     };
     // another model: the running one stops, the next page starts the new one
     if (JSON.stringify(config) !== JSON.stringify(this.model.config)) this.model.stop();

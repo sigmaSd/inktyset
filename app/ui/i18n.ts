@@ -91,6 +91,7 @@ export const UI_SOURCE = {
     "You chose a model server on your own network: enter its address in Settings, under “Model and engine”.",
   setupFiles:
     "You chose model files of your own: pick them in Settings, under “Model and engine”. Inktyset's engine runs them, a download needed once.",
+  setupLlamatop: "You chose a llamatop run: choose which in Settings, under “Model and engine”.",
   openModelSettings: "Open the model settings",
   noEngine:
     "There is no ready-made engine for this system yet. If you have your own llama.cpp build, set its llama-server in Settings.",
@@ -366,6 +367,18 @@ export const UI_SOURCE = {
   serverModelName: "Model on the server",
   serverModelPh: "The server's own when empty",
   findModels: "Find its models",
+  modelLlamatopKind: "A llamatop run",
+  modelLlamatopHelp:
+    "llamatop, a separate app, runs llama.cpp the way you set each run up (its build, context, memory…). Inktyset asks the run you choose.",
+  llamatopAbout:
+    "The run's engine options are llamatop's: change them there. A run that isn't loaded is started by the first page, and stopped when Inktyset closes.",
+  llamatopRun: "Run",
+  llamatopPick: "Choose a run",
+  llamatopCtx: "{n} tokens",
+  llamatopLoaded: "loaded",
+  findRuns: "Find its runs",
+  llamatopKeyFound: "llamatop's key was found in its settings.",
+  llamatopKeyLabel: "llamatop's gateway key (llamatop → Settings), when Inktyset can't read it itself",
   modelsFound: { one: "{n} model found", other: "{n} models found" },
   serverKey: "Key (only if the server asks for one)",
   readingWith: "Reading with: {m}",
@@ -490,6 +503,8 @@ export const UI_SOURCE = {
   sdKindFilesHelp: "Any vision model llama.cpp runs: its .gguf and its vision file (mmproj .gguf).",
   sdKindServer: "A model server",
   sdKindServerHelp: "On this computer or your local network (Ollama, LM Studio, llama-server…).",
+  sdKindLlamatop: "A llamatop run",
+  sdKindLlamatopHelp: "llama.cpp as you set the run up in llamatop: its engine options are there.",
   sdChooseModel: "Model…",
   sdChooseMmproj: "Vision file…",
   sdNoFile: "No file chosen",

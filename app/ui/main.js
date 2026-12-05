@@ -330,7 +330,7 @@ function renderSetup() {
     const engine = S.model.kind === "files" && su.missing.engine;
     const html = `<div class="setup-card">
       <h2>${t("setupTitle")}</h2>
-      <p>${t(S.model.kind === "server" ? "setupServer" : "setupFiles")}</p>
+      <p>${t({ server: "setupServer", llamatop: "setupLlamatop" }[S.model.kind] ?? "setupFiles")}</p>
       ${engine ? row("engine", t("engineName"), true) : ""}
       ${engine && !su.supported.engine ? `<p class="err">${t("noEngine")}</p>` : ""}
       <div class="setup-actions">
@@ -604,8 +604,55 @@ function readingHtml() {
   </section>`;
 }
 
-// Settings → Model: the built-in one, other model files, or a model server on the user's own network.
+// Settings → Model: the built-in one, other model files, a model server on the user's own network, or a run of
+// llamatop's (its runs listed when the section is shown, and when asked).
 let serverModels = [];
+/** llamatop's runs (null: not asked yet), why they couldn't be had, and whether its key was found by itself. */
+let llamatopRuns = null,
+  llamatopError = "",
+  llamatopKeyFound = false;
+async function findRuns(key) {
+  try {
+    const r = await api("/api/llamatop/runs", key === undefined ? {} : { key });
+    llamatopRuns = r.runs;
+    llamatopKeyFound = r.keyFound;
+    llamatopError = "";
+  } catch (e) {
+    llamatopRuns = [];
+    llamatopError = e.message;
+  }
+  $("#settingsBody").dataset.html = "";
+  renderSettings();
+}
+function llamatopHtml(m) {
+  if (llamatopRuns === null) {
+    llamatopRuns = [];
+    void findRuns();
+  }
+  const chosen = m.llamatopRun ?? "";
+  const names = llamatopRuns.map((r) => r.name);
+  const options = [
+    ...(chosen && !names.includes(chosen)
+      ? [`<option value="${esc(chosen)}" selected>${esc(chosen)}</option>`]
+      : []),
+    ...(chosen ? [] : [`<option value="" selected>${t("llamatopPick")}</option>`]),
+    ...llamatopRuns.map(
+      (r) =>
+        `<option value="${esc(r.name)}" ${r.name === chosen ? "selected" : ""}>${esc(r.name)}${r.ctx ? ` · ${esc(t("llamatopCtx", { n: r.ctx.toLocaleString() }))}` : ""}${r.ready ? ` · ${esc(t("llamatopLoaded"))}` : ""}</option>`,
+    ),
+  ].join("");
+  return `<p class="note">${t("llamatopAbout")}</p>
+    <label class="field">${t("llamatopRun")}
+      <select id="setLlamatopRun" dir="ltr">${options}</select></label>
+    <div class="setup-actions"><button data-act="findRuns">${t("findRuns")}</button></div>
+    ${llamatopError ? `<p class="err">${esc(llamatopError)}</p>` : ""}
+    ${
+      llamatopKeyFound && !m.llamatopKey
+        ? `<p class="note">${t("llamatopKeyFound")}</p>`
+        : `<label class="field">${t("llamatopKeyLabel")}
+      <input type="password" id="setLlamatopKey" dir="ltr" autocomplete="off" value="${esc(m.llamatopKey ?? "")}"></label>`
+    }`;
+}
 function modelHtml() {
   const m = S.machine,
     su = S.setup,
@@ -627,6 +674,7 @@ function modelHtml() {
       <button data-act="chooseFile" data-which="model">${t("choose")}</button></div>
     <div class="file-row"><span class="note">${t("mmprojLabel", { p: path(m.mmprojFile) })}</span>
       <button data-act="chooseFile" data-which="mmproj">${t("choose")}</button></div>`;
+  else if (kind === "llamatop") detail = llamatopHtml(m);
   else
     detail = `<label class="field">${t("serverUrl")}
       <input type="url" id="setUrl" dir="ltr" placeholder="http://127.0.0.1:11434" value="${esc(m.serverUrl ?? "")}"></label>
@@ -637,7 +685,7 @@ function modelHtml() {
     <label class="field">${t("serverKey")}
       <input type="password" id="setSrvKey" dir="ltr" autocomplete="off" value="${esc(m.serverKey ?? "")}"></label>`;
   const engine =
-    kind === "server"
+    kind === "server" || kind === "llamatop"
       ? ""
       : `<label class="field">${t("ownServer")}
       <input type="text" id="setServer" dir="ltr" placeholder="${t("ownServerPh")}" value="${esc(su.custom.serverPath)}"></label>
@@ -648,6 +696,7 @@ function modelHtml() {
     ${radio("builtin", t("modelBuiltin"), t("modelBuiltinHelp"))}
     ${radio("files", t("modelFilesKind"), t("modelFilesHelp"))}
     ${radio("server", t("modelServerKind"), t("modelServerHelp"))}
+    ${radio("llamatop", t("modelLlamatopKind"), t("modelLlamatopHelp"))}
     ${detail}
     <p class="note">${t("readingWith", { m: `<bdi>${esc(S.model.label)}</bdi>` })}</p>
     ${S.model.status === "error" && S.model.detail ? `<p class="err">${esc(S.model.detail)}</p>` : ""}
@@ -681,7 +730,11 @@ $("#settingsDialog").addEventListener("change", async (e) => {
     else if (e.target.id === "setUrl") await api("/api/settings", { serverUrl: v });
     else if (e.target.id === "setSrvModel") await api("/api/settings", { serverModel: v });
     else if (e.target.id === "setSrvKey") await api("/api/settings", { serverKey: v });
-    else if (e.target.id === "setPhone") await api("/api/settings", { phone: e.target.checked });
+    else if (e.target.id === "setLlamatopRun") await api("/api/settings", { llamatopRun: v });
+    else if (e.target.id === "setLlamatopKey") {
+      await api("/api/settings", { llamatopKey: v });
+      await findRuns();
+    } else if (e.target.id === "setPhone") await api("/api/settings", { phone: e.target.checked });
     else if (e.target.id === "setGoToSource") await api("/api/settings", { goToSource: e.target.checked });
     else if (e.target.id === "setUi") await api("/api/settings", { ui: e.target.value });
     else if (e.target.id === "setServer") {
@@ -1551,6 +1604,7 @@ document.addEventListener("click", async (e) => {
       await api("/api/settings", { prompt: "" });
       $("#settingsBody").dataset.html = "";
     } else if (act === "chooseFile") await api("/api/model/file", { which: b.dataset.which });
+    else if (act === "findRuns") await findRuns($("#setLlamatopKey")?.value);
     else if (act === "findModels") {
       const r = await api("/api/model/list", { url: $("#setUrl")?.value, key: $("#setSrvKey")?.value });
       serverModels = r.models;

@@ -562,6 +562,19 @@
           />
           <input id="sdKey" placeholder="Key (if it needs one)" data-i18n-ph="sdKeyPh" dir="ltr" />
         </div>
+        <label class="choice"
+          ><input type="radio" name="kind" value="llamatop" />
+          <span
+            ><b data-i18n="sdKindLlamatop">A llamatop run</b
+            ><small data-i18n="sdKindLlamatopHelp"
+              >llama.cpp as you set the run up in llamatop: its engine options are there.</small
+            ></span
+          ></label
+        >
+        <div class="sd-add-more" id="sdAddLlamatop" hidden>
+          <select id="sdRun" dir="ltr"></select>
+          <p class="err" id="sdRunErr"></p>
+        </div>
         <label class="sd-think"
           ><input type="checkbox" id="sdThink" />
           <span
