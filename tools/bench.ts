@@ -1,9 +1,11 @@
 // The reading benchmark (bench/README.md): pages with a known right answer, read by local models as Inktyset reads
 // a page (src/model.ts read(): its instructions, temperature 0, thinking off, at most 4096 tokens written), timed,
 // and scored as Compare models scores a reading against a checked page (src/diff.ts distance).
-//   node tools/bench.ts [--pages id,id] [--models text] [--ctx 12288] [--engine path/to/llama-server]
+//   node tools/bench.ts [--pages id,id] [--models text] [--ctx 12288] [--engine path/to/llama-server] [--size 1600]
 //   node tools/bench.ts --rescore bench/runs/<time>     (the scores of a run again, from its saved texts)
-// --models keeps the models whose name contains the text (any case).
+// --models keeps the models whose name contains the text (any case). --size: the page's long side in pixels, 1600 as
+// Inktyset sends it (more: a closer look, and more of the picture's tokens; past 4096 of them, add --image-max-tokens).
+// --think: the model thinks before it writes (up to 12288 tokens in all; give it --ctx 20480).
 //
 // Two scores, each the share of tokens that differ from the page's answer (0% the same), as Compare models shows
 // them: "off" on the whole LaTeX; "content off" on what it says, the layout aside (src/score.ts: the math parsed by
@@ -28,6 +30,7 @@ import {
   profileArgs,
   programFlags,
 } from "../src/engine-profile.ts";
+import { effortOff } from "../src/gguf.ts";
 import { pageMessages } from "../src/model.ts";
 import { cleanLatex, PROMPT } from "../src/pipeline.ts";
 import { scorePage } from "../src/score.ts";
@@ -55,6 +58,8 @@ const { values } = parseArgs({
     ctx: { type: "string", default: "12288" },
     engine: { type: "string" },
     rescore: { type: "string" },
+    size: { type: "string", default: "1600" },
+    think: { type: "boolean", default: false },
   },
 });
 const home = (p: string) => p.replace(/^~(?=\/|$)/, homedir());
@@ -92,12 +97,17 @@ if (reading && (!pages.length || !models.length)) {
 
 // ------------------------------------------------------------------------------------------------ the pages
 
-/** The page as Inktyset sends it: its PDF (downloaded once, checked) rendered as a JPEG, long side 1600, 0.92. */
+/**
+ * The page as Inktyset sends it: its PDF (downloaded once, checked) rendered as a JPEG, long side 1600 (or --size),
+ * 0.92.
+ */
 async function pagePicture(p: Page): Promise<Buffer> {
   const cache = join(BENCH, "cache");
   mkdirSync(cache, { recursive: true });
   const pdf = join(cache, `${p.id}.pdf`);
-  const jpg = join(cache, `${p.id}.jpg`);
+  const size = Number(values.size);
+  const name = size === 1600 ? p.id : `${p.id}-${size}`;
+  const jpg = join(cache, `${name}.jpg`);
   if (!existsSync(jpg)) {
     if (!existsSync(pdf)) {
       const r = await fetch(p.pdf);
@@ -107,8 +117,17 @@ async function pagePicture(p: Page): Promise<Buffer> {
       if (sum !== p.sha256) throw new Error(`${p.id}: the PDF isn't the one listed (sha256 ${sum})`);
       await writeFile(pdf, bytes);
     }
-    const out = join(cache, p.id);
-    await run("pdftoppm", ["-jpeg", "-jpegopt", "quality=92", "-scale-to", "1600", "-singlefile", pdf, out]);
+    const out = join(cache, name);
+    await run("pdftoppm", [
+      "-jpeg",
+      "-jpegopt",
+      "quality=92",
+      "-scale-to",
+      String(size),
+      "-singlefile",
+      pdf,
+      out,
+    ]);
   }
   return await readFile(jpg);
 }
@@ -189,7 +208,7 @@ function stop(proc: ChildProcess) {
 }
 
 /** One reading, as Inktyset's read() asks it (streamed, so a slow one isn't cut off), timed. */
-async function read(url: string, jpeg: Buffer) {
+async function read(url: string, jpeg: Buffer, noThinking: "off" | "none") {
   let peak = vramMiB();
   const sample = setInterval(() => {
     const v = vramMiB();
@@ -204,8 +223,10 @@ async function read(url: string, jpeg: Buffer) {
       temperature: 0,
       top_k: 1,
       repeat_penalty: 1.05,
-      max_tokens: 4096,
-      chat_template_kwargs: { enable_thinking: false, reasoning_effort: "none" },
+      max_tokens: values.think ? 12288 : 4096,
+      chat_template_kwargs: values.think
+        ? { enable_thinking: true }
+        : { enable_thinking: false, reasoning_effort: noThinking },
       stream: true,
       stream_options: { include_usage: true },
     }),
@@ -291,7 +312,7 @@ for (const m of models) {
     const loadedVramMiB = vramMiB();
     console.log(`  loaded in ${e.loadSecs.toFixed(0)} s`);
     for (const p of pages) {
-      const { text, thinking, ...timed } = await read(e.url, pictures.get(p.id)!);
+      const { text, thinking, ...timed } = await read(e.url, pictures.get(p.id)!, await effortOff(m.model));
       const right = answer(p);
       const scored = right === null ? { off: null, contentOff: null, formulas: null } : score(text, right);
       const base = join(out, `${p.id}--${slug(m.name)}`);
@@ -300,6 +321,8 @@ for (const m of models) {
       const row = {
         model: m.name,
         page: p.id,
+        size: Number(values.size),
+        think: values.think,
         engine: e.args,
         ctx: e.ctx,
         loadSecs: e.loadSecs,

@@ -6,5 +6,45 @@
     "sha256": "0cec5a03703af3d85311adfe95eabbda5b8c3819d35ca7a24626edeffdd0e831",
     "source": "HumynLabs, English Handwritten Math Notes Dataset (https://huggingface.co/datasets/HumynLabs/English-Handwritten-Math-Notes-Dataset)",
     "license": "CC BY 4.0"
+  },
+  {
+    "id": "kalika-9",
+    "about": "Linear algebra notes: a null space, then when a system of equations has a solution, as two lists of rank conditions beside their solutions (a table)",
+    "pdf": "https://huggingface.co/datasets/HumynLabs/English-Handwritten-Math-Notes-Dataset/resolve/main/linear-algebra-kalika102pages-9.pdf",
+    "sha256": "be55c672f74ff7d29ba8d44412654c5a11e4d9c495fb54e405270f94c4b9b5d9",
+    "source": "HumynLabs, English Handwritten Math Notes Dataset (https://huggingface.co/datasets/HumynLabs/English-Handwritten-Math-Notes-Dataset)",
+    "license": "CC BY 4.0"
+  },
+  {
+    "id": "kalika-14",
+    "about": "Linear algebra notes: the definition of a vector space, ten numbered properties (mostly words, short formulas)",
+    "pdf": "https://huggingface.co/datasets/HumynLabs/English-Handwritten-Math-Notes-Dataset/resolve/main/linear-algebra-kalika102pages-14.pdf",
+    "sha256": "45a4066164a2f6515a40ae561811ee23aeb3df78554a595793250b904a867687",
+    "source": "HumynLabs, English Handwritten Math Notes Dataset (https://huggingface.co/datasets/HumynLabs/English-Handwritten-Math-Notes-Dataset)",
+    "license": "CC BY 4.0"
+  },
+  {
+    "id": "kalika-36",
+    "about": "Linear algebra notes: row-reducing 4×4 augmented matrices with letters, braces under them, a corrected entry and crossed-out words",
+    "pdf": "https://huggingface.co/datasets/HumynLabs/English-Handwritten-Math-Notes-Dataset/resolve/main/linear-algebra-kalika102pages-36.pdf",
+    "sha256": "2fa487f4a068df7fc3272178685745be1d26568ae9578744ae977e1336047f13",
+    "source": "HumynLabs, English Handwritten Math Notes Dataset (https://huggingface.co/datasets/HumynLabs/English-Handwritten-Math-Notes-Dataset)",
+    "license": "CC BY 4.0"
+  },
+  {
+    "id": "kalika-87",
+    "about": "Linear algebra notes: orthogonal sets, a definite integral of sines and cosines worked out with fractions and powers of -1 (show-through from the back)",
+    "pdf": "https://huggingface.co/datasets/HumynLabs/English-Handwritten-Math-Notes-Dataset/resolve/main/linear-algebra-kalika102pages-87.pdf",
+    "sha256": "ca00794f716027bd6af3098197b6af76b87be4ff42480c4f6145b7d486158199",
+    "source": "HumynLabs, English Handwritten Math Notes Dataset (https://huggingface.co/datasets/HumynLabs/English-Handwritten-Math-Notes-Dataset)",
+    "license": "CC BY 4.0"
+  },
+  {
+    "id": "kalika-89",
+    "about": "Linear algebra notes: a projection drawn as a figure, a boxed formula, orthogonal complements",
+    "pdf": "https://huggingface.co/datasets/HumynLabs/English-Handwritten-Math-Notes-Dataset/resolve/main/linear-algebra-kalika102pages-89.pdf",
+    "sha256": "59d35c9f8fe1e735fc9810fcc9b6fd90a631485afa1e3c949c608a843fb640ae",
+    "source": "HumynLabs, English Handwritten Math Notes Dataset (https://huggingface.co/datasets/HumynLabs/English-Handwritten-Math-Notes-Dataset)",
+    "license": "CC BY 4.0"
   }
 ]
