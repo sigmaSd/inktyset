@@ -172,8 +172,8 @@ modules:
     sources:
       - type: git
         url: https://github.com/sigmaSd/inktyset.git
-        tag: v1.2.0
-        commit: 326cc669b5999d908ce1fc4489d2afd6d3f2c2cb
+        tag: v1.3.0
+        commit: 42e462d81d77ce838d4fc999fb260a8109d3e3f8
         x-checker-data:
           type: git
           tag-pattern: ^v([\d.]+)$
